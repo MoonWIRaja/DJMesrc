@@ -6,8 +6,8 @@ const steps: TutorialStep[] = [
   { title: "ADD MUSIC TO BOTH DECKS", description: "Add one track to each deck. Each playlist is separate, and you choose which deck carries background or event music.", required: ["music:left", "music:right"], canSkip: true },
   { title: "PLAYBACK CONTROLS", description: "On either deck, try Play, Pause and resume, Restart, and Stop. Pause and Stop both fade out smoothly before changing playback.", required: ["transport:PLAY", "transport:PAUSE", "transport:RESTART", "transport:STOP"] },
   { title: "CONTROL EACH DECK", description: "Adjust both deck faders and try Mute. Each deck keeps its own level, including while sound effects duck the music.", required: ["volume:left", "volume:right", "mute:left", "mute:right"] },
-  { title: "MANAGE THE QUEUE", description: "Drag a waiting track to reorder it, use Play Now to set the next track, then remove a waiting track.", required: ["queue:reorder", "queue:play_now", "queue:remove"] },
-  { title: "LOOP", description: "Turn Loop on and off. With Loop off, a finished track moves to the bottom and the next one plays.", required: ["loop:on", "loop:off"] },
+  { title: "MANAGE THE QUEUE", description: "Drag a track to reorder it, click another track to play it now, then remove a waiting track.", required: ["queue:reorder", "queue:play_now", "queue:remove"] },
+  { title: "LOOP", description: "Turn Loop on and off. With Loop off, playback moves down to the next track. The queue keeps its order.", required: ["loop:on", "loop:off"] },
   { title: "SOUND EFFECTS", description: "Add a sound effect and play it. Try another before it ends to hear both overlap while the music ducks.", required: ["sfx:add", "sfx:play"], canSkip: true },
   { title: "SHORTCUT KEYS", description: "Turn Keybind Mode on, click a control, and press a unique key. Escape clears the selected binding; duplicate keys are rejected.", required: ["keybind:assign"] },
 ] as const;

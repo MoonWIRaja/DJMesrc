@@ -2,11 +2,13 @@ import { Crossfader } from "./Crossfader";
 import type { AudioMeter } from "../lib/audio";
 import type { DeckId } from "@djmesrc/domain";
 
+const segments = 24;
+
 function LevelMeter({ deckId, meter }: { deckId: DeckId; meter: AudioMeter }) {
-  const active = Math.round(meter.peak * 10);
+  const active = Math.round(meter.peak * segments);
   return (
     <div className={`mixer-level mixer-level-${deckId}`} role="meter" aria-label={`Deck ${deckId} output level`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meter.peak * 100)}>
-      {Array.from({ length: 10 }, (_, index) => <span key={index} className={`${index < active ? "level-active" : ""} ${index > 7 ? "level-hot" : ""}`} />)}
+      {Array.from({ length: segments }, (_, index) => <span key={index} className={`${index < active ? "level-active" : ""} ${index >= segments - 2 ? "level-peak" : index >= segments - 6 ? "level-hot" : ""}`} />)}
     </div>
   );
 }

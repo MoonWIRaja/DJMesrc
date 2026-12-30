@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 150" fill="none">
+  <defs>
+    <linearGradient id="tube" x1="157.6" y1="0" x2="162.4" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#7f887c"/><stop offset=".4" stop-color="#fbfcfa"/><stop offset="1" stop-color="#6d766a"/></linearGradient>
+    <linearGradient id="weight" x1="153" y1="0" x2="167" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#1b1f1b"/><stop offset=".35" stop-color="#6a7267"/><stop offset="1" stop-color="#161916"/></linearGradient>
+  </defs>
+  <path d="M160 12v98" stroke="#1b1f1b" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M160 12v98" stroke="url(#tube)" stroke-width="4" stroke-linecap="round"/>
+  <rect x="153.5" y="6" width="13" height="11" rx="1.8" fill="url(#weight)"/><path d="M153.5 13.6h13" stroke="#aeb7a7" stroke-width=".8"/>
+  <circle cx="160" cy="28" r="6.6" fill="#2b312a"/><circle cx="160" cy="28" r="3.4" fill="#dfe4da"/><path d="M157.8 28h4.4" stroke="#2b312a" stroke-width="1"/>
+  <path d="M157 108h6l1.4 5v13.500h-8.800v-13.500z" fill="#20241f" stroke="#59625a" stroke-width=".7"/>
+  <path d="M158 122.500h4" stroke="#fff" stroke-width="1.200"/><path d="M160 126.500v2" stroke="#d3944d" stroke-width="1.600"/>
+</svg>

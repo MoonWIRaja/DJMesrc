@@ -147,7 +147,7 @@ function App() {
       actions.push({ label: "LOCATE FILE", icon: <LocateFixed size={14} />, onSelect: () => void desk.locateEffect(effect) });
     } else {
       actions.push({ label: "PLAY SOUND", icon: <Play size={14} />, onSelect: () => void desk.triggerSfx(effect.id) });
-      actions.push({ label: "EDIT NAME", icon: <Pencil size={14} />, onSelect: () => {
+      actions.push({ label: "EDIT NAME AND ICON", icon: <Pencil size={14} />, onSelect: () => {
         setEditingEffect(effect.id);
         setEditingEffectName(effect.name);
       } });
@@ -179,9 +179,14 @@ function App() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWebview().onDragDropEvent(event => {
-      if (event.payload.type !== "drop") return;
+      document.querySelectorAll(".drop-over").forEach(element => element.classList.remove("drop-over"));
+      if (event.payload.type === "leave") return;
       const scale = window.devicePixelRatio || 1;
       const target = document.elementFromPoint(event.payload.position.x / scale, event.payload.position.y / scale);
+      if (event.payload.type !== "drop") {
+        target?.closest("[data-drop-deck], [data-drop-sfx]")?.classList.add("drop-over");
+        return;
+      }
       if (target?.closest("[data-drop-sfx]")) {
         void desk.importEffects(event.payload.paths);
         return;
@@ -329,6 +334,7 @@ function App() {
         }}
         onVolume={desk.setSfxVolume}
         onColor={desk.setSfxColor}
+        onIcon={desk.setSfxIcon}
         onRemove={requestEffectRemoval}
         onLocate={desk.locateEffect}
         onEffectContextMenu={showEffectContextMenu}

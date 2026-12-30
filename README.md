@@ -19,7 +19,7 @@ Get the [latest Windows installer](https://github.com/MoonWIRaja/DJMesrc/release
 ## How to use it
 
 1. Add audio to Deck A, Deck B or both with **ADD TRACK**. Neither deck has a fixed role, so choose which one carries background music and which one carries event music.
-2. Build each queue by dragging tracks into order. Select a queued track to play it immediately, or right-click a track for its available actions. With Loop off, the queue advances after a track ends. With Loop on, the current track repeats.
+2. Build each queue by dragging tracks into order. Select a queued track to play it immediately, or right-click a track for its available actions. With Loop off, the next track down plays after a track ends and the list keeps its order. With Loop on, the current track repeats.
 3. Use each deck's volume control or the center crossfader to bring one source forward and lower the other. Pause preserves the current position. Stop fades a deck when both decks are playing; a solo deck stops directly.
 4. Add short audio cues to **SOUND FX** and play them when needed. Multiple effects can overlap. Music is lowered while effects play and returns to its prior level after the last effect finishes.
 5. Use the one-time first-launch tutorial to try the main controls. Keyboard shortcuts can be assigned in the app; Escape cancels or clears a key while assigning.
@@ -29,7 +29,7 @@ The app supports MP3, WAV, FLAC, OGG, AAC and M4A audio, subject to the actual f
 ## Features
 
 - Two independent music decks with individual playlists and controls.
-- Drag-to-reorder queues, immediate Play Now selection, Loop and queue rotation.
+- Drag-to-reorder queues, immediate Play Now selection, Loop and a queue that keeps its order while playback moves down the list.
 - Center crossfader, per-deck volume and mute.
 - Fade-aware Stop when both decks are playing.
 - Soundboard with per-pad volume, color and name, overlapping playback, music ducking and Stop All.

@@ -1,11 +1,13 @@
-import { AudioLines, Check, CircleHelp, LocateFixed, Pencil, Play, Plus, Square, Trash2, Volume2, X } from "lucide-react";
+import { AudioLines, Check, CircleHelp, LocateFixed, Pencil, Plus, Square, Trash2, Volume2, X } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import type { SoundEffect } from "@djmesrc/domain";
 import type { ActiveSoundEffect } from "../lib/audio";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Tooltip } from "@/components/ui/tooltip";
+import { sfxIconFor, sfxIcons } from "../lib/sfxIcons";
 import { KeycapBadge } from "./KeycapBadge";
+import { SfxIcon } from "./SfxIcon";
 
 type Props = {
   effects: SoundEffect[];
@@ -22,12 +24,17 @@ type Props = {
   onHelp: () => void;
   onVolume: (id: string, value: number) => void;
   onColor: (id: string, color: string) => void;
+  onIcon: (id: string, icon: string) => void;
   onRemove: (effect: SoundEffect) => void;
   onLocate: (effect: SoundEffect) => void;
   onEffectContextMenu: (event: ReactMouseEvent<HTMLElement>, effect: SoundEffect) => void;
 };
 
-export function Soundboard({ effects, active, bindings, editingId, editingName, onAdd, onPlay, onStop, onEdit, onRename, onSaveName, onHelp, onVolume, onColor, onRemove, onLocate, onEffectContextMenu }: Props) {
+// Two full rows at every window width, so the board always reads as a pad grid.
+const minimumSlots = 12;
+const formatLength = (ms: number) => ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+
+export function Soundboard({ effects, active, bindings, editingId, editingName, onAdd, onPlay, onStop, onEdit, onRename, onSaveName, onHelp, onVolume, onColor, onIcon, onRemove, onLocate, onEffectContextMenu }: Props) {
   return (
     <section className="soundboard" data-tutorial-steps="5" data-drop-sfx="true" onPointerDown={event => {
       const target = event.target as HTMLElement;
@@ -41,12 +48,10 @@ export function Soundboard({ effects, active, bindings, editingId, editingName, 
           <Button className="add-button" size="sm" variant="secondary" data-keybind-action="SFX:ADD" onClick={onAdd}><Plus size={14} /><span>ADD SOUND</span><KeycapBadge code={bindings["SFX:ADD"]} /></Button>
         </div>
       </div>
-      {effects.length === 0 ? (
-        <Button className="sfx-empty" variant="ghost" data-keybind-action="SFX:ADD" onClick={onAdd}><Plus size={15} /> ADD FIRST SOUND</Button>
-      ) : (
         <div className="sfx-grid">
           {effects.map((effect, index) => {
             const playback = active[effect.id];
+            const icon = sfxIconFor(effect);
             return (
               <article key={effect.id} tabIndex={-1} className={`sfx-card ${playback ? "sfx-playing" : ""} ${effect.missing ? "sfx-missing" : ""} ${editingId === effect.id ? "sfx-editing" : ""}`} style={{ "--pad-color": effect.color } as React.CSSProperties} onContextMenu={event => {
                 const target = event.target as HTMLElement;
@@ -56,12 +61,11 @@ export function Soundboard({ effects, active, bindings, editingId, editingName, 
                 <Button className="sfx-pad" variant="outline" disabled={effect.missing} aria-label={`Play ${effect.name}${playback ? `, ${playback.count} playing` : ""}`} aria-haspopup="menu" data-keybind-action={`SFX:${effect.id}`} onClick={() => onPlay(effect.id)}>
                   <span className="sfx-pad-heading">
                     <span className="sfx-index">{String(index + 1).padStart(2, "0")}</span>
-                    <strong>{effect.name}</strong>
                     {playback && playback.count > 1 && <span className="sfx-count">{playback.count}x</span>}
-                    {effect.missing && <small>FILE MISSING</small>}
+                    <KeycapBadge code={bindings[`SFX:${effect.id}`]} />
                   </span>
-              <span className="sfx-pad-center" aria-hidden="true"><span className="sfx-play-icon"><Play size={22} fill="currentColor" /></span></span>
-                  <KeycapBadge code={bindings[`SFX:${effect.id}`]} />
+                  <span className="sfx-glyph" aria-hidden="true"><SfxIcon id={icon} size={30} /></span>
+                  <span className="sfx-text"><strong title={effect.name}>{effect.name}</strong><small>{effect.missing ? "FILE MISSING" : effect.durationMs ? formatLength(effect.durationMs) : "--"}</small></span>
                 </Button>
                 <div className="sfx-progress" role="progressbar" aria-label={`${effect.name} playback progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={playback ? Math.round(playback.progress * 100) : 0}><span style={{ width: `${playback ? playback.progress * 100 : 0}%` }} /></div>
                 <div className="sfx-tools">
@@ -70,7 +74,7 @@ export function Soundboard({ effects, active, bindings, editingId, editingName, 
                   {effect.missing ? (
                     <Tooltip content="Locate this sound file"><Button className="sfx-tool" size="icon" variant="ghost" aria-label={`Locate ${effect.name}`} data-keybind-action={`SFX:${effect.id}:LOCATE`} onClick={() => onLocate(effect)}><LocateFixed size={13} /><KeycapBadge code={bindings[`SFX:${effect.id}:LOCATE`]} /></Button></Tooltip>
                   ) : (
-                    <Tooltip content="Rename sound"><Button className="sfx-tool" size="icon" variant="ghost" aria-label={`Rename ${effect.name}`} aria-expanded={editingId === effect.id} aria-haspopup="dialog" data-keybind-action={`SFX:${effect.id}:RENAME`} onClick={() => onEdit(editingId === effect.id ? null : effect.id)}><Pencil size={13} /><KeycapBadge code={bindings[`SFX:${effect.id}:RENAME`]} /></Button></Tooltip>
+                    <Tooltip content="Edit name and icon"><Button className="sfx-tool" size="icon" variant="ghost" aria-label={`Rename ${effect.name}`} aria-expanded={editingId === effect.id} aria-haspopup="dialog" data-keybind-action={`SFX:${effect.id}:RENAME`} onClick={() => onEdit(editingId === effect.id ? null : effect.id)}><Pencil size={13} /><KeycapBadge code={bindings[`SFX:${effect.id}:RENAME`]} /></Button></Tooltip>
                   )}
                   <Tooltip content="Remove sound"><Button className="sfx-tool remove-action" size="icon" variant="ghost" aria-label={`Remove ${effect.name}`} data-keybind-action={`SFX:${effect.id}:REMOVE`} onClick={() => onRemove(effect)}><Trash2 size={13} /><KeycapBadge code={bindings[`SFX:${effect.id}:REMOVE`]} /></Button></Tooltip>
                 </div>
@@ -80,13 +84,17 @@ export function Soundboard({ effects, active, bindings, editingId, editingName, 
                     if (event.key === "Enter") { event.preventDefault(); onSaveName(); }
                     if (event.key === "Escape") { event.preventDefault(); onEdit(null); }
                   }} />
-                  <div><Button size="sm" variant="ghost" aria-label="Cancel name edit" onClick={() => onEdit(null)}><X size={13} /><span>CANCEL</span></Button><Button size="sm" variant="secondary" aria-label="Save sound name" disabled={!editingName.trim()} onClick={onSaveName}><Check size={13} /><span>SAVE</span></Button></div>
+                  <div className="sfx-icon-picker" role="group" aria-label="Pad icon">
+                    {sfxIcons.map(option => <button key={option.id} type="button" title={option.label} aria-label={option.label} aria-pressed={option.id === icon} onClick={() => onIcon(effect.id, option.id)}><SfxIcon id={option.id} size={18} /></button>)}
+                  </div>
+                  <div className="sfx-popover-actions"><Button size="sm" variant="ghost" aria-label="Cancel name edit" onClick={() => onEdit(null)}><X size={13} /><span>CANCEL</span></Button><Button size="sm" variant="secondary" aria-label="Save sound name" disabled={!editingName.trim()} onClick={onSaveName}><Check size={13} /><span>SAVE</span></Button></div>
                 </div>}
               </article>
             );
           })}
+          <Button className="sfx-slot sfx-add-slot" variant="ghost" data-keybind-action="SFX:ADD" onClick={onAdd}><Plus size={20} /><span>{effects.length ? "ADD SOUND" : "ADD FIRST SOUND"}</span></Button>
+          {Array.from({ length: Math.max(0, minimumSlots - effects.length - 1) }, (_, index) => <span key={index} className="sfx-slot" aria-hidden="true">{String(effects.length + index + 2).padStart(2, "0")}</span>)}
         </div>
-      )}
     </section>
   );
 }

@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Bundled so the desk looks the same offline. Licences sit beside the files. */
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; font-display: block; src: url("../assets/fonts/barlow-semi-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: block; src: url("../assets/fonts/barlow-semi-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: block; src: url("../assets/fonts/barlow-semi-condensed-latin-700-normal.woff2") format("woff2"); }
+
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--paper);
@@ -7,7 +12,9 @@
 }
 
 :root {
-  font-family: "Segoe UI", Arial, sans-serif;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
   color: var(--paper);
   background: var(--bg);
   font-synthesis: none;
@@ -20,13 +27,15 @@
   --raised: #e8ede2;
   --line: #d4dbce;
   --paper: #252b24;
-  --muted: #626b5e;
-  --dim: #818b7c;
+  --muted: #586254;
+  --dim: #6d7768;
   --pink: #bd4f79;
   --matcha: #5d7848;
   --orange: #9b642f;
   --red: #ad4549;
-  --mono: "Consolas", "SFMono-Regular", monospace;
+  --sans: "Barlow Semi Condensed", "Segoe UI", Arial, sans-serif;
+  --row: 34px;
+  --ease: cubic-bezier(.2, .7, .3, 1);
   --deck-accent: var(--pink);
 }
 

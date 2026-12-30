@@ -30,22 +30,26 @@ type Props = {
   onSeek: (positionMs: number) => void;
 };
 
+const statusLabel: Record<Deck["status"], string> = { playing: "NOW PLAYING", paused: "PAUSED", stopped: "READY", fading: "FADING OUT", missing: "FILE MISSING" };
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 export function DeckPanel({ deck, meter, bindings, keybindMode, onAdd, onRemove, onLocate, onMove, onPlayNow, onTrackContextMenu, onSelect, onControl, onVolume, onMuteChange, onLoop, onSeek }: Props) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const current = deck.tracks.find(track => track.id === deck.currentId);
   const positionMs = deck.status === "stopped" || deck.status === "missing" ? deck.positionMs : meter.positionMs;
+  const durationMs = current?.durationMs ?? 0;
+  const progress = durationMs ? Math.min(1, positionMs / durationMs) : 0;
+  const active = deck.status === "playing" || deck.status === "fading";
   const seekValue = Math.min(seekDraft ?? positionMs, current?.durationMs ?? 0);
 
   return (
-    <article className={`deck-panel deck-${deck.id}`} data-drop-deck={deck.id}>
+    <article className={`deck-panel deck-${deck.id} ${active ? "deck-active" : ""}`} data-drop-deck={deck.id}>
       <div className="deck-upper">
-        <RecordPlatter deckId={deck.id} spinning={deck.status === "playing" || deck.status === "fading"} />
+        <RecordPlatter deckId={deck.id} spinning={active} cued={active || deck.status === "paused"} progress={progress} />
         <div className="deck-control-column">
           <div className="now-playing">
-            <div className="now-title"><span className="eyebrow">NOW PLAYING</span><h3 title={current?.name}>{current?.name ?? "—"}</h3></div>
-            <strong className="timecode">{formatTime(positionMs)} <span>/ {formatTime(current?.durationMs ?? 0)}</span></strong>
+            <div className="now-title"><span className="eyebrow">{current ? statusLabel[deck.status] : "EMPTY DECK"}</span><h3 title={current?.name}>{current?.name ?? "Add music to begin"}</h3></div>
+            <div className="timecode"><strong>{formatTime(positionMs)}</strong>{current && <span>-{formatTime(Math.max(0, durationMs - positionMs))} left</span>}</div>
           </div>
           <div className="progress-track" aria-label="Track progress">
             <Slider
@@ -70,7 +74,7 @@ export function DeckPanel({ deck, meter, bindings, keybindMode, onAdd, onRemove,
           </div>
         </div>
       </div>
-      <Playlist deckId={deck.id} tracks={deck.tracks} currentId={deck.currentId} bindings={bindings} keybindMode={keybindMode} onAdd={onAdd} onSelect={onSelect} onRemove={onRemove} onLocate={onLocate} onMove={onMove} onPlayNow={onPlayNow} onTrackContextMenu={onTrackContextMenu} />
+      <Playlist deckId={deck.id} tracks={deck.tracks} currentId={deck.currentId} looping={deck.looping} active={active} progress={progress} peak={active ? meter.peak : 0} bindings={bindings} keybindMode={keybindMode} onAdd={onAdd} onSelect={onSelect} onRemove={onRemove} onLocate={onLocate} onMove={onMove} onPlayNow={onPlayNow} onTrackContextMenu={onTrackContextMenu} />
     </article>
   );
 }

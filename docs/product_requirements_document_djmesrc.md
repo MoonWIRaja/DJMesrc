@@ -193,8 +193,8 @@ Kedua-dua dek mempunyai fungsi yang simetri tetapi beroperasi di atas saluran (*
 2. **Kawalan Main Balik (Playback Controls):**
    * **Play / Pause:** Memulakan atau menjeda lagu yang sedang dipilih pada dek tersebut.
    * **Stop:** Menghentikan lagu sepenuhnya dan menetapkan semula posisi ke `00:00`.
-   * **Pause:** Menjeda lagu dan mengekalkannya di kedudukan pertama playlist. Apabila Play ditekan semula, lagu bersambung dari posisi jeda.
-   * **Stop dan barisan:** Selepas Stop, lagu kekal di kedudukan pertama playlist dan boleh dimainkan semula dari `00:00`; ia tidak diturunkan ke bawah. Giliran playlist hanya bergerak automatik apabila lagu tamat dengan Loop OFF.
+   * **Pause:** Menjeda lagu dan mengekalkannya sebagai lagu semasa. Apabila Play ditekan semula, lagu bersambung dari posisi jeda.
+   * **Stop dan barisan:** Selepas Stop, lagu kekal sebagai lagu semasa di tempat asalnya dan boleh dimainkan semula dari `00:00`. Giliran playlist hanya bergerak automatik apabila lagu tamat dengan Loop OFF.
    * **Mula Dari Awal (Restart / Instant Cue):** Apabila ditekan semasa lagu sedang berjalan, lagu akan serta-merta melompat kembali ke saat `00:00` dan terus bermain tanpa henti (sangat berguna untuk gaya *retrigger* DJ).
    * **Replay / Loop (Toggle):** Butang suis hidup/mati. Jika **ON** (berwarna terang), lagu pada dek tersebut akan diulang secara automatik tanpa henti sebaik sahaja ia tamat.
    * **Bar Kemajuan Interaktif (Seek Bar):** Memaparkan masa semasa dan jumlah masa lagu. Pengguna boleh klik pada mana-mana bahagian bar untuk melompat ke minit/saat tersebut.
@@ -203,15 +203,15 @@ Kedua-dua dek mempunyai fungsi yang simetri tetapi beroperasi di atas saluran (*
    * Mengubah volum Dek Kiri tidak akan menjejaskan volum Dek Kanan.
 4. **Senarai Main (Playlist) Terpisah:**
    * Senarai lagu di Dek Kiri hanya terikat pada Dek Kiri. Senarai lagu di Dek Kanan hanya terikat pada Dek Kanan.
-   * Playlist ialah barisan berputar bagi dek itu: lagu di kedudukan pertama ialah lagu semasa dan dibezakan dengan jelas daripada lagu menunggu.
-   * Jika `Loop` OFF, apabila lagu semasa tamat ia turun ke bahagian paling bawah playlist, dan lagu yang kini di kedudukan pertama menjadi lagu semasa seterusnya serta dimainkan secara automatik. Playlist dikemas kini mengikut giliran ini.
-   * Jika `Loop` ON, lagu semasa diulang secara berterusan. Ia kekal di kedudukan pertama dan tiada lagu lain mengambil alih sehingga pengguna mematikan Loop atau memilih tindakan lain.
-   * Pengguna boleh drag-and-drop lagu yang masih menunggu dengan menyeret terus baris lagu menggunakan pointer; ikon pemegang dan butang anak panah tidak diperlukan. Contoh: alihkan lagu nombor 3 ke kedudukan 2 supaya ia dimainkan selepas lagu semasa. Baris playlist mempunyai sasaran jatuh yang jelas dan ruang tekan yang sesuai.
-   * Menekan baris lagu atau tindakan `Play Now` pada lagu menunggu memainkan lagu pilihan serta-merta pada dek itu. Lagu pilihan menjadi lagu semasa di kedudukan pertama; lagu semasa yang lama bergerak ke kedudukan kedua dan lagu lain mengekalkan susunan relatifnya. Dek sebelah tidak terjejas.
+   * Playlist mempunyai susunan tetap: lagu kekal mengikut turutan ia ditambah, dan fail baharu masuk di bawah. Penanda lagu semasa (`NOW`) yang bergerak antara baris; `NEXT` menunjukkan lagu seterusnya. Susunan hanya berubah apabila pengguna menyeret baris.
+   * Jika `Loop` OFF, apabila lagu semasa tamat, lagu di bawahnya dimainkan secara automatik dan susunan tidak berubah. Selepas lagu terakhir, main semula dari atas. Lagu yang failnya hilang dilangkau.
+   * Jika `Loop` ON, lagu semasa diulang secara berterusan. Tiada lagu lain mengambil alih sehingga pengguna mematikan Loop atau memilih tindakan lain.
+   * Pengguna boleh drag-and-drop mana-mana lagu, termasuk lagu semasa, dengan menyeret terus baris lagu menggunakan pointer; ikon pemegang dan butang anak panah tidak diperlukan. Contoh: alihkan lagu nombor 3 ke kedudukan 2 supaya ia dimainkan selepas lagu semasa. Baris playlist mempunyai sasaran jatuh yang jelas dan ruang tekan yang sesuai.
+   * Menekan baris lagu atau tindakan `Play Now` pada lagu menunggu memainkan lagu pilihan serta-merta pada dek itu. Penanda lagu semasa bergerak ke baris itu dan semua lagu kekal di tempat masing-masing. Dek sebelah tidak terjejas.
    * Setiap baris lagu termasuk lagu semasa mempunyai tindakan `Remove` yang jelas untuk membuang lagu itu daripada playlist dek berkenaan. Selepas pengesahan, lagu semasa yang sedang dimainkan fade out selama 2 saat; lagu seterusnya dimuatkan dan dimainkan. Jika dek berhenti atau pause, lagu seterusnya dimuatkan dalam keadaan berhenti. Jika tiada lagu seterusnya, dek dikosongkan. Semua tindakan hanya mengubah dek berkenaan.
    * Susun semula dan tindakan `Play Now` hanya mengubah playlist dek berkaitan, bukan playlist dek satu lagi.
 
-   **Kriteria penerimaan playlist:** (1) menyeret baris lagu terus mengubah susunan lagu menunggu; (2) dengan Loop OFF, lagu tamat turun ke bawah dan trek teratas seterusnya dimainkan automatik; (3) dengan Loop ON, lagu semasa berulang tanpa mengubah susunan playlist; (4) menekan baris atau butang Play memainkan lagu itu serta-merta dan mengalihkannya ke kedudukan pertama; (5) lagu lama kekal di playlist pada kedudukan kedua; (6) Pause mengekalkan posisi dan kedudukan pertama; (7) Stop menetapkan posisi ke `00:00` dan mengekalkan kedudukan pertama; (8) lagu semasa boleh dibuang selepas pengesahan, fade out jika sedang dimainkan dan pilih lagu seterusnya tanpa mengubah dek lain; (9) operasi playlist tidak mengubah dek lain.
+   **Kriteria penerimaan playlist:** (1) menyeret baris lagu terus mengubah susunan; (2) dengan Loop OFF, lagu di bawah dimainkan automatik selepas lagu tamat tanpa mengubah susunan; (3) dengan Loop ON, lagu semasa berulang tanpa mengubah susunan playlist; (4) menekan baris atau butang Play memainkan lagu itu serta-merta tanpa mengubah susunan; (5) fail baharu masuk di bawah tanpa menukar lagu semasa; (6) Pause mengekalkan posisi dan lagu semasa; (7) Stop menetapkan posisi ke `00:00` dan mengekalkan lagu semasa; (8) lagu semasa boleh dibuang selepas pengesahan, fade out jika sedang dimainkan dan pilih lagu seterusnya tanpa mengubah dek lain; (9) operasi playlist tidak mengubah dek lain.
 
 ### 4.2. Bahagian 3: Papan Kesan Bunyi Dinamik (Bottom SFX Soundboard)
 Terletak di bahagian bawah aplikasi untuk akses pantas:

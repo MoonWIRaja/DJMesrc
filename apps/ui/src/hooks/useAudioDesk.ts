@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isDuplicatePath, reorder, rotateQueue } from "@djmesrc/domain";
+import { isDuplicatePath, nextTrack as nextInQueue, reorder } from "@djmesrc/domain";
 import type { Deck, DeckId, SoundEffect, Track } from "@djmesrc/domain";
 import { isTauri } from "@tauri-apps/api/core";
 import { audio, chooseAudioFile, chooseAudioFiles } from "../lib/audio";
@@ -8,6 +8,7 @@ import type { ActiveSoundEffect, AudioMeter } from "../lib/audio";
 const savedKey = "djmesrc-session";
 const blankDeck = (id: DeckId): Deck => ({ id, tracks: [], currentId: null, status: "stopped", positionMs: 0, volume: 0.72, muted: false, looping: false });
 const nameFromPath = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "").toUpperCase();
+const padColors = ["#bd4f79", "#5d7848", "#9b642f", "#2f6f8f", "#7a559c", "#ad4549", "#2d7a6b", "#6b6a2f"];
 const messageFor = (error: unknown) => error instanceof Error ? error.message : String(error);
 const isAudioOutputError = (error: unknown) => /audio output is unavailable|no default audio|audio device.*(?:unavailable|not found)|failed to open.*audio/i.test(messageFor(error));
 const initialMeters: Record<DeckId, AudioMeter> = {
@@ -36,8 +37,9 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   const patchDeck = useCallback((id: DeckId, changes: Partial<Deck>) => {
     setDecks(previous => previous.map(deck => deck.id === id ? { ...deck, ...changes } : deck) as [Deck, Deck]);
   }, []);
-  const updateDeck = useCallback((id: DeckId, next: Deck) => {
-    setDecks(previous => previous.map(deck => deck.id === id ? next : deck) as [Deck, Deck]);
+  // Reads the newest list, so tracks added while audio is loading are kept in place.
+  const patchTracks = useCallback((id: DeckId, change: (tracks: Track[]) => Track[], changes: Partial<Deck> = {}) => {
+    setDecks(previous => previous.map(deck => deck.id === id ? { ...deck, ...changes, tracks: change(deck.tracks) } : deck) as [Deck, Deck]);
   }, []);
 
   useEffect(() => {
@@ -179,36 +181,37 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   }, [sessionLoaded]);
 
   advanceRef.current = async id => {
-    const latest = decksRef.current.find(deck => deck.id === id);
-    if (!latest || latest.status !== "playing") return;
-    if (latest.looping || latest.tracks.length < 2) {
-      patchDeck(id, { status: "stopped", positionMs: 0 });
-      return;
-    }
-    let candidate = rotateQueue(latest);
-    for (let attempt = 0; attempt < latest.tracks.length; attempt += 1) {
-      const track = candidate.tracks.find(item => item.id === candidate.currentId);
-      if (!track) break;
-      if (track.missing) {
-        candidate = rotateQueue(candidate);
-        continue;
-      }
+    const latest = () => decksRef.current.find(deck => deck.id === id)!;
+    const deck = latest();
+    if (deck.status !== "playing") return;
+    const generation = trackSelectionGeneration.current.get(id);
+    const isCurrentAdvance = () => trackSelectionGeneration.current.get(id) === generation;
+    const failed = new Set<string>();
+    let track = deck.looping ? null : nextInQueue(deck.tracks, deck.currentId);
+    while (track) {
+      const candidate = track;
       try {
-        await audio.load(id, track.path);
-        await audio.volume(id, candidate.muted ? 0 : candidate.volume);
-        await audio.loop(id, candidate.looping);
+        await audio.load(id, candidate.path);
+        const live = latest();
+        await audio.volume(id, live.muted ? 0 : live.volume);
+        await audio.loop(id, live.looping);
+        if (!isCurrentAdvance()) return;
         await audio.control(id, "PLAY");
-        updateDeck(id, { ...candidate, status: "playing", positionMs: 0 });
+        patchDeck(id, { currentId: candidate.id, status: "playing", positionMs: 0 });
         onTutorialAction("queue:advance");
         return;
       } catch {
-        const failedTracks = candidate.tracks.map(item => item.id === track.id ? { ...item, missing: true } : item);
-        candidate = rotateQueue({ ...candidate, tracks: failedTracks });
-        setNotice(`${track.name} IS MISSING OR UNSUPPORTED · USE LOCATE FILE`);
+        if (!isCurrentAdvance()) return;
+        failed.add(candidate.id);
+        patchTracks(id, tracks => tracks.map(item => item.id === candidate.id ? { ...item, missing: true } : item));
+        setNotice(`${candidate.name} IS MISSING OR UNSUPPORTED · USE LOCATE FILE`);
+        track = nextInQueue(latest().tracks.map(item => failed.has(item.id) ? { ...item, missing: true } : item), candidate.id);
+        if (track?.id === deck.currentId) track = null;
       }
     }
-    const current = candidate.tracks.find(track => track.id === candidate.currentId);
-    updateDeck(id, { ...candidate, status: current?.missing ? "missing" : "stopped", positionMs: 0 });
+    // Nothing else can play: rewind the finished track so Play works again.
+    await audio.control(id, "STOP").catch(() => undefined);
+    if (isCurrentAdvance()) patchDeck(id, { status: "stopped", positionMs: 0 });
   };
 
   const importTracks = useCallback(async (id: DeckId, suppliedPaths?: string[]) => {
@@ -232,33 +235,31 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         failures.push(`${nameFromPath(path)}: ${messageFor(error)}`);
       }
     }
-    let tracks = [...deck.tracks, ...added];
-    let currentId = deck.currentId;
-    let status = deck.status;
-    if (!currentId && added.length) {
-      currentId = added[0].id;
+    const firstTrack: Partial<Deck> = {};
+    if (!decksRef.current.find(item => item.id === id)!.currentId && added.length) {
+      firstTrack.currentId = added[0].id;
       try {
         await audio.load(id, added[0].path);
         await audio.volume(id, deck.muted ? 0 : deck.volume);
         await audio.loop(id, deck.looping);
-        status = "stopped";
+        firstTrack.status = "stopped";
       } catch (error) {
         await audio.clear(id).catch(() => undefined);
         if (isAudioOutputError(error)) {
-          status = "stopped";
+          firstTrack.status = "stopped";
           failures.push(`AUDIO OUTPUT UNAVAILABLE: ${messageFor(error)}`);
         } else {
-          tracks = tracks.map(track => track.id === currentId ? { ...track, missing: true } : track);
-          status = "missing";
+          added[0].missing = true;
+          firstTrack.status = "missing";
           failures.push(`${added[0].name}: ${messageFor(error)}`);
         }
       }
     }
-    updateDeck(id, { ...deck, tracks, currentId, status });
+    patchTracks(id, tracks => [...tracks, ...added], firstTrack);
     if (added.length) onTutorialAction(`music:${id}`);
     const summary = `${added.length} TRACK${added.length === 1 ? "" : "S"} ADDED${duplicates ? ` · ${duplicates} DUPLICATE${duplicates === 1 ? "" : "S"} IGNORED` : ""}${failures.length ? ` · ${failures.length} FAILED: ${failures.join("; ")}` : ""}`;
     setNotice(summary.slice(0, 240));
-  }, [onTutorialAction, updateDeck]);
+  }, [onTutorialAction, patchTracks]);
 
   const importEffects = useCallback(async (suppliedPaths?: string[]) => {
     let paths: string[];
@@ -272,7 +273,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
     const added: SoundEffect[] = [];
     const failures: string[] = [];
     for (const path of paths) {
-      const effect: SoundEffect = { id: crypto.randomUUID(), name: nameFromPath(path), path, durationMs: 0, volume: 0.8, color: "#bd4f79", missing: false };
+      const effect: SoundEffect = { id: crypto.randomUUID(), name: nameFromPath(path), path, durationMs: 0, volume: 0.8, color: padColors[(effectsRef.current.length + added.length) % padColors.length], missing: false };
       try {
         effect.durationMs = await audio.duration(path);
         await audio.registerSfx(effect.id, path, effect.volume);
@@ -335,9 +336,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
       if (!isCurrentSelection()) return;
       await audio.control(deckId, "PLAY");
       if (!isCurrentSelection()) return;
-      const latest = decksRef.current.find(item => item.id === deckId)!;
-      const tracks = [track, ...latest.tracks.filter(item => item.id !== trackId)];
-      updateDeck(deckId, { ...latest, tracks: tracks.map(item => item.id === trackId ? { ...item, missing: false } : item), currentId: trackId, status: "playing", positionMs: 0 });
+      patchDeck(deckId, { currentId: trackId, status: "playing", positionMs: 0 });
       setNotice(`${track.name} PLAYING NOW`);
       onTutorialAction("queue:play_now");
     } catch (error) {
@@ -346,11 +345,10 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         setNotice(`AUDIO OUTPUT UNAVAILABLE · CHECK YOUR WINDOWS SOUND OUTPUT · ${messageFor(error).slice(0, 65)}`);
         return;
       }
-      const latest = decksRef.current.find(item => item.id === deckId)!;
-      updateDeck(deckId, { ...latest, tracks: latest.tracks.map(item => item.id === trackId ? { ...item, missing: true } : item) });
+      patchTracks(deckId, tracks => tracks.map(item => item.id === trackId ? { ...item, missing: true } : item));
       setNotice(`${track.name} COULD NOT BE LOADED · THE CURRENT TRACK KEEPS PLAYING · USE LOCATE FILE · ${messageFor(error).slice(0, 55)}`);
     }
-  }, [onTutorialAction, patchDeck, updateDeck]);
+  }, [onTutorialAction, patchDeck, patchTracks]);
 
   const locateTrack = useCallback(async (deckId: DeckId, target: Track) => {
     const path = await chooseAudioFile();
@@ -363,13 +361,12 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         await audio.volume(deckId, deck.muted ? 0 : deck.volume);
         await audio.loop(deckId, deck.looping);
       }
-      const tracks = deck.tracks.map(track => track.id === target.id ? { ...track, path, durationMs, missing: false } : track);
-      updateDeck(deckId, { ...deck, tracks, status: deck.currentId === target.id ? "stopped" : deck.status, positionMs: deck.currentId === target.id ? 0 : deck.positionMs });
+      patchTracks(deckId, tracks => tracks.map(track => track.id === target.id ? { ...track, path, durationMs, missing: false } : track), deck.currentId === target.id ? { status: "stopped", positionMs: 0 } : {});
       setNotice(`${target.name} RELINKED`);
     } catch (error) {
       setNotice(`${nameFromPath(path)} COULD NOT BE USED · CHOOSE A VALID AUDIO FILE · ${messageFor(error).slice(0, 60)}`);
     }
-  }, [updateDeck]);
+  }, [patchTracks]);
 
   const locateEffect = useCallback(async (target: SoundEffect) => {
     const path = await chooseAudioFile();
@@ -496,14 +493,12 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
     const track = deck.tracks.find(item => item.id === trackId);
     if (!track) return;
     if (deck.currentId !== trackId) {
-      patchDeck(deckId, { tracks: deck.tracks.filter(item => item.id !== trackId) });
+      patchTracks(deckId, tracks => tracks.filter(item => item.id !== trackId));
       setNotice(`${track.name} REMOVED FROM QUEUE`);
       onTutorialAction("queue:remove");
       return;
     }
 
-    const remaining = deck.tracks.filter(item => item.id !== trackId);
-    const nextTrack = remaining[0];
     const shouldFade = deck.status === "playing" || deck.status === "fading";
     const shouldResume = deck.status === "playing" || (deck.status === "fading" && !fadeTimers.current.has(deckId));
     const generation = (trackSelectionGeneration.current.get(deckId) ?? 0) + 1;
@@ -540,24 +535,28 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
       if (!isCurrentRemoval()) return;
     }
 
-    if (!nextTrack) {
+    // Chosen after the fade, because the queue can change while it runs.
+    const withoutTrack = (tracks: Track[]) => tracks.filter(item => item.id !== trackId);
+    const liveTracks = decksRef.current.find(item => item.id === deckId)!.tracks;
+    const following = nextInQueue(liveTracks, trackId) ?? withoutTrack(liveTracks)[0];
+    if (!following) {
       await audio.clear(deckId).catch(() => undefined);
-      patchDeck(deckId, { tracks: remaining, currentId: null, status: "stopped", positionMs: 0 });
+      patchTracks(deckId, withoutTrack, { currentId: null, status: "stopped", positionMs: 0 });
       setNotice(`${track.name} REMOVED · QUEUE IS EMPTY`);
       onTutorialAction("queue:remove");
       return;
     }
 
-    if (nextTrack.missing) {
+    if (following.missing) {
       await audio.clear(deckId).catch(() => undefined);
-      patchDeck(deckId, { tracks: remaining, currentId: nextTrack.id, status: "missing", positionMs: 0 });
-      setNotice(`${track.name} REMOVED · ${nextTrack.name} IS MISSING · USE LOCATE FILE`);
+      patchTracks(deckId, withoutTrack, { currentId: following.id, status: "missing", positionMs: 0 });
+      setNotice(`${track.name} REMOVED · ${following.name} IS MISSING · USE LOCATE FILE`);
       onTutorialAction("queue:remove");
       return;
     }
 
     try {
-      await audio.load(deckId, nextTrack.path);
+      await audio.load(deckId, following.path);
       if (!isCurrentRemoval()) return;
       const latest = decksRef.current.find(item => item.id === deckId)!;
       await audio.volume(deckId, latest.muted ? 0 : latest.volume);
@@ -565,31 +564,25 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
       await audio.fadeGain(deckId, 1);
       if (shouldResume) await audio.control(deckId, "PLAY");
       if (!isCurrentRemoval()) return;
-      patchDeck(deckId, { tracks: remaining, currentId: nextTrack.id, status: shouldResume ? "playing" : "stopped", positionMs: 0 });
-      setNotice(`${track.name} REMOVED · ${nextTrack.name} ${shouldResume ? "IS PLAYING" : "IS READY"}`);
+      patchTracks(deckId, withoutTrack, { currentId: following.id, status: shouldResume ? "playing" : "stopped", positionMs: 0 });
+      setNotice(`${track.name} REMOVED · ${following.name} ${shouldResume ? "IS PLAYING" : "IS READY"}`);
     } catch (error) {
       if (!isCurrentRemoval()) return;
       await audio.clear(deckId).catch(() => undefined);
       const outputUnavailable = isAudioOutputError(error);
-      const remainingWithStatus = remaining.map(item => item.id === nextTrack.id ? { ...item, missing: !outputUnavailable } : item);
-      patchDeck(deckId, { tracks: remainingWithStatus, currentId: nextTrack.id, status: outputUnavailable ? "stopped" : "missing", positionMs: 0 });
+      patchTracks(deckId, tracks => withoutTrack(tracks).map(item => item.id === following.id ? { ...item, missing: !outputUnavailable } : item), { currentId: following.id, status: outputUnavailable ? "stopped" : "missing", positionMs: 0 });
       setNotice(outputUnavailable
         ? `AUDIO OUTPUT UNAVAILABLE · ${track.name} REMOVED · CHECK YOUR WINDOWS SOUND OUTPUT`
-        : `${track.name} REMOVED · ${nextTrack.name} COULD NOT BE LOADED · USE LOCATE FILE`);
+        : `${track.name} REMOVED · ${following.name} COULD NOT BE LOADED · USE LOCATE FILE`);
     }
     onTutorialAction("queue:remove");
-  }, [onTutorialAction, patchDeck]);
+  }, [onTutorialAction, patchDeck, patchTracks]);
 
   const moveTrack = useCallback((deckId: DeckId, from: number, to: number) => {
     if (from === to) return;
-    const deck = decksRef.current.find(item => item.id === deckId)!;
-    const fixed = deck.currentId ? deck.tracks.filter(track => track.id === deck.currentId) : [];
-    const queue = deck.tracks.filter(track => track.id !== deck.currentId);
-    const offset = deck.currentId ? 1 : 0;
-    const moved = reorder(queue, Math.max(0, from - offset), Math.max(0, to - offset));
-    updateDeck(deckId, { ...deck, tracks: [...fixed, ...moved] });
+    patchTracks(deckId, tracks => reorder(tracks, from, to));
     onTutorialAction("queue:reorder");
-  }, [onTutorialAction, updateDeck]);
+  }, [onTutorialAction, patchTracks]);
 
   const playNow = useCallback((deckId: DeckId, trackId: string) => selectTrack(deckId, trackId), [selectTrack]);
 
@@ -626,6 +619,10 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
     setEffects(previous => previous.map(effect => effect.id === id ? { ...effect, color } : effect));
   }, []);
 
+  const setSfxIcon = useCallback((id: string, icon: string) => {
+    setEffects(previous => previous.map(effect => effect.id === id ? { ...effect, icon } : effect));
+  }, []);
+
   const removeSfx = useCallback((effect: SoundEffect) => {
     audio.removeSfx(effect.id);
     setEffects(previous => previous.filter(item => item.id !== effect.id));
@@ -644,9 +641,9 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
 
   return {
     decks, effects, crossfade, meters, activeSfx, notice, sessionLoaded,
-    notify, updateDeck, importTracks, importEffects, selectTrack, locateTrack,
+    notify, importTracks, importEffects, selectTrack, locateTrack,
     locateEffect, control, setVolume, setMute, setLoop, seek, removeTrack,
     moveTrack, playNow, triggerSfx, stopSfx, setSfxVolume, setSfxName,
-    setSfxColor, removeSfx, setCrossfader,
+    setSfxColor, setSfxIcon, removeSfx, setCrossfader,
   };
 }

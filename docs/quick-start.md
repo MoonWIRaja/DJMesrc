@@ -8,9 +8,9 @@ Use **ADD TRACK** under either deck. Choose one or more local audio files. Deck 
 
 ## 2. Arrange the queue
 
-The first row is the track that is loaded or playing. Drag rows to change the order. Select a queued track to play it immediately. Right-click a track for **PLAY NOW** and **REMOVE FROM QUEUE**. Removing the current track asks for confirmation and loads the next track when one is available.
+Tracks stay in the order you added them. New files join the bottom of the list. The highlighted row marked **NOW** is the track that is loaded or playing, and **NEXT** marks the one that follows. Select any track to play it immediately; the highlight moves to it and the list stays as it is. Drag rows to change the order yourself. Right-click a track for **PLAY NOW** and **REMOVE FROM QUEUE**. Removing the current track asks for confirmation and loads the next track when one is available.
 
-With **LOOP** on, the current track repeats. With Loop off, the queue advances when a track ends and moves the completed track to the bottom.
+With **LOOP** on, the current track repeats. With Loop off, the next track down plays when a track ends. After the last track the queue starts again from the top. Tracks with a missing file are skipped.
 
 ## 3. Balance the decks
 
@@ -20,7 +20,7 @@ Pause keeps the current playback position. When both decks are playing, Stop fad
 
 ## 4. Trigger a sound effect
 
-Choose **ADD SOUND** in the Sound FX area and select a short audio file. Each pad has its own volume and color. Triggering another pad while an effect is playing starts it too; the effects can overlap. Music is lowered during SFX playback and returns to its saved level when the final active effect ends. **STOP ALL** stops every playing sound effect.
+Choose **ADD SOUND** in the Sound FX area and select a short audio file. Each pad has its own volume, color and icon. The app picks an icon from the sound's name; use the pencil on a pad to change the name or icon. Triggering another pad while an effect is playing starts it too; the effects can overlap. Music is lowered during SFX playback and returns to its saved level when the final active effect ends. **STOP ALL** stops every playing sound effect.
 
 ## 5. Use the first-run tutorial and shortcuts
 
