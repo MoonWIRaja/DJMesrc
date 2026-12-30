@@ -3,20 +3,23 @@ WEBVTT
 00:00:00.000 --> 00:00:05.000
 Two decks and Sound FX stay in one workspace.
 
-00:00:05.000 --> 00:00:14.000
+00:00:05.000 --> 00:00:17.000
 Bring either source forward with the crossfader.
 
-00:00:14.000 --> 00:00:24.000
+00:00:17.000 --> 00:00:23.000
 Each deck has its own volume and queue.
 
-00:00:24.000 --> 00:00:35.000
-Select a queued track to play it now. The queue follows.
+00:00:23.000 --> 00:00:30.000
+Select any track to play it now. The order stays the same.
 
-00:00:35.000 --> 00:00:47.000
-Trigger a sound effect. Music lowers while the effect plays.
+00:00:30.000 --> 00:00:36.000
+When a track ends, the next one down plays.
 
-00:00:47.000 --> 00:00:55.000
+00:00:36.000 --> 00:00:46.000
+Trigger sound effects together. Music lowers while they play.
+
+00:00:46.000 --> 00:00:53.000
 Stop fades the selected deck while the other keeps playing.
 
-00:00:55.000 --> 00:01:00.000
+00:00:53.000 --> 00:00:59.400
 DJMesrc keeps event audio simple for the whole team.

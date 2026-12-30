@@ -1,6 +1,6 @@
 [package]
 name = "djmesrc"
-version = "0.5.4"
+version = "0.5.5"
 description = "A two-deck event audio console with a multi-trigger soundboard"
 authors = ["DJMesrc"]
 edition = "2024"

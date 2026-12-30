@@ -3,7 +3,7 @@ import "./styles.css";
 const repository = "MoonWIRaja/DJMesrc";
 const releaseApi = `https://api.github.com/repos/${repository}/releases/latest`;
 const latestReleasePage = `https://github.com/${repository}/releases/latest`;
-const fallbackTag = "v0.5.4";
+const fallbackTag = "v0.5.5";
 const base = import.meta.env.BASE_URL;
 
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
@@ -60,7 +60,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
       </div>
       <ol class="steps">
         <li><span class="step-number">01</span><div><h3>Add music</h3><p>Load tracks into Deck A, Deck B or both. The decks have no fixed music role.</p></div></li>
-        <li><span class="step-number">02</span><div><h3>Set the queue</h3><p>Drag tracks to reorder. Select a queued track to play it now, or right-click for track actions.</p></div></li>
+        <li><span class="step-number">02</span><div><h3>Set the queue</h3><p>Tracks stay in the order you add them. Select any track to play it now; only the NOW marker moves. Drag a row when you want a different order.</p></div></li>
         <li><span class="step-number">03</span><div><h3>Move between decks</h3><p>Use the deck volume or center crossfader to bring one source forward and lower the other.</p></div></li>
         <li><span class="step-number">04</span><div><h3>Trigger a sound</h3><p>Play SFX when needed. Effects can overlap, and the music returns to its original level after the last one ends.</p></div></li>
       </ol>
@@ -73,7 +73,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <p>Run background music on one deck and an event track on the other, or assign the decks differently. Play, pause, seek and adjust each deck independently.</p>
         <ul class="feature-list">
           <li>Independent volume and mute</li>
-          <li>Loop the current track or move through the queue</li>
+          <li>Queues that keep their order, with NOW and NEXT marked</li>
+          <li>Loop the current track or play down the list</li>
           <li>Fade a deck when stopping alongside another playing deck</li>
         </ul>
       </div>
@@ -86,13 +87,13 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <section class="sound-section">
       <div class="wrap sound-layout">
         <figure class="sound-image">
-          <img src="${base}media/soundboard.png" width="1568" height="842" alt="Sound FX pads with individual volume controls and playback state" loading="lazy" />
+          <img src="${base}media/soundboard.png" width="1568" height="842" alt="Sound FX pads with icons, individual volume controls and playback state" loading="lazy" />
           <figcaption>Sound effects are ready at the bottom of the workspace.</figcaption>
         </figure>
         <div class="sound-copy">
           <p class="eyebrow">SOUND FX</p>
           <h2>One tap for the moment.</h2>
-          <p>Keep applause, cues and other short sounds in their own pads. Trigger more than one effect at a time, change each pad's level, or stop everything with one control.</p>
+          <p>Keep applause, cues and other short sounds in their own pads. Trigger more than one effect at a time, set its level, color and icon, or stop everything with one control.</p>
           <a class="text-link" href="#demo">Watch the quick tour <span aria-hidden="true">&#8594;</span></a>
         </div>
       </div>
@@ -101,7 +102,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
     <section class="demo-section wrap" id="demo" aria-labelledby="demo-title">
       <div class="demo-heading">
         <div><p class="eyebrow">THE WORKFLOW</p><h2 id="demo-title">See it in a minute.</h2></div>
-        <p>Load music, set a deck playing, move the level between decks and fire a sound effect.</p>
+        <p>Move the level between decks, jump to any track without disturbing the queue, and fire a sound effect.</p>
       </div>
       <figure class="demo-player">
         <video controls playsinline preload="metadata" poster="${base}media/console-overview.png" aria-label="A one-minute DJMesrc workflow demonstration">

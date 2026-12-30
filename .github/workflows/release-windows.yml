@@ -28,8 +28,24 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Install workspace dependencies
         run: corepack pnpm install --frozen-lockfile
+      - name: Test queue order
+        run: corepack pnpm --filter @djmesrc/domain test
       - name: Build Windows installers
         run: corepack pnpm tauri build
+      - name: Install and open the app
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "apps/desktop/target/release/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Setup failed with code $($install.ExitCode)." }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/DJMesrc" -Filter "djmesrc.exe" | Select-Object -First 1
+          if (-not $exe) { throw "The installed app was not found." }
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 15
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app closed on launch with code $($app.ExitCode)." }
+          if ($app.MainWindowTitle -notlike "DJMesrc*") { throw "The app window did not open." }
+          Stop-Process -Id $app.Id -Force
       - name: Create SHA-256 checksums
         shell: pwsh
         run: |
@@ -52,7 +68,7 @@ jobs:
         run: |
           gh release view $env:RELEASE_TAG --repo $env:REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:RELEASE_TAG --repo $env:REPOSITORY --verify-tag --title "DJMesrc $env:RELEASE_TAG" --generate-notes
+            gh release create $env:RELEASE_TAG --repo $env:REPOSITORY --verify-tag --title "DJMesrc $env:RELEASE_TAG" --notes-file "docs/releases/$env:RELEASE_TAG.md"
             if ($LASTEXITCODE -ne 0) { throw "Could not create the GitHub release." }
           }
           $assets = @(
