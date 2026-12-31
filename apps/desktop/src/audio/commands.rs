@@ -12,7 +12,7 @@ fn parse_deck(value: &str) -> Result<DeckId, String> {
 }
 
 #[tauri::command]
-pub fn audio_output_status(audio: State<'_, AudioService>) -> Result<(), String> {
+pub fn audio_output_status(audio: State<'_, AudioService>) -> Result<String, String> {
     audio.status()
 }
 #[tauri::command]

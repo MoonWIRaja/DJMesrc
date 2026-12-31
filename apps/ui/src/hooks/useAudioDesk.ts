@@ -23,6 +23,8 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   const [meters, setMeters] = useState(initialMeters);
   const [activeSfx, setActiveSfx] = useState<Record<string, ActiveSoundEffect>>({});
   const [notice, setNotice] = useState("");
+  // The name of the sound output, "" when there is none, or null while unknown.
+  const [output, setOutput] = useState<string | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const decksRef = useRef(decks);
   const effectsRef = useRef(effects);
@@ -61,7 +63,6 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         // The blend always starts in the center, so a slide from the last event cannot leave a deck silent.
         await audio.crossfade(0.5).catch(() => undefined);
       }
-      const audioAvailable = desktop && !audioOutputIssue;
 
       const decksToRestore = saved.decks?.length === 2 ? saved.decks : [blankDeck("left"), blankDeck("right")];
       const restoredDecks = await Promise.all(decksToRestore.map(async (storedDeck, index) => {
@@ -87,7 +88,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
           }
         }));
         const current = tracks.find(track => track.id === currentId);
-        if (audioAvailable && current && !current.missing) {
+        if (current && !current.missing) {
           try {
             await audio.load(id, current.path);
             await audio.volume(id, deck.muted ? 0 : deck.volume);
@@ -108,7 +109,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         if (!desktop) return restored;
         try {
           const durationMs = await audio.duration(effect.path);
-          if (audioAvailable) await audio.registerSfx(effect.id, effect.path, restored.volume);
+          await audio.registerSfx(effect.id, effect.path, restored.volume);
           return { ...restored, durationMs: durationMs || effect.durationMs, missing: false };
         } catch {
           return { ...restored, missing: true };
@@ -162,6 +163,22 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
       }
     }, 110);
     return () => { stopped = true; window.clearInterval(timer); };
+  }, [sessionLoaded]);
+
+  // The engine follows the computer's output. This tells the operator where the sound goes.
+  useEffect(() => {
+    if (!sessionLoaded || !isTauri()) return;
+    let known: string | null = null;
+    const check = async () => {
+      const name = await audio.status().catch(() => "");
+      if (name === known) return;
+      if (known !== null) setNotice(name ? `SOUND IS NOW ON ${name.toUpperCase()}` : "NO SOUND OUTPUT · CONNECT SPEAKERS OR HEADPHONES");
+      known = name;
+      setOutput(name);
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 700);
+    return () => window.clearInterval(timer);
   }, [sessionLoaded]);
 
   useEffect(() => {
@@ -639,7 +656,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   }, []);
 
   return {
-    decks, effects, crossfade, meters, activeSfx, notice, sessionLoaded,
+    decks, effects, crossfade, meters, activeSfx, notice, output, sessionLoaded,
     notify, importTracks, importEffects, selectTrack, locateTrack,
     locateEffect, control, setVolume, setMute, setLoop, seek, removeTrack,
     moveTrack, playNow, triggerSfx, stopSfx, setSfxVolume, setSfxName,

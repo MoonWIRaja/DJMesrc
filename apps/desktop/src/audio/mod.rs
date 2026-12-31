@@ -1,5 +1,5 @@
 use rodio::{
-    Decoder, OutputStreamBuilder, Sink, Source,
+    Decoder, Sink, Source,
     mixer::{Mixer, mixer},
     source::{SeekError, Zero},
 };
@@ -10,7 +10,7 @@ use std::{
     io::BufReader,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, Sender},
     },
@@ -19,6 +19,9 @@ use std::{
 };
 
 pub mod commands;
+mod output;
+
+use output::{OutputState, SharedBus};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DeckId {
@@ -129,60 +132,57 @@ enum Command {
 #[derive(Clone)]
 pub struct AudioService {
     tx: Sender<Command>,
-    unavailable: Option<Arc<String>>,
+    output: OutputState,
 }
 
 impl AudioService {
-    pub fn new() -> Result<Self, String> {
-        let (tx, rx) = mpsc::channel();
+    pub fn new() -> std::io::Result<Self> {
+        let (service, bus, running) = Self::start(2, output::bus_rate())?;
         let (ready_tx, ready_rx) = mpsc::channel();
+        let state = service.output.clone();
+        thread::Builder::new()
+            .name("djmesrc-output".into())
+            .spawn(move || output::follow_default_output(bus, state, running, ready_tx))?;
+        // The window needs the first result, but a slow sound driver must not hold it back.
+        let _ = ready_rx.recv_timeout(Duration::from_secs(3));
+        Ok(service)
+    }
+
+    /// Starts the engine without an output. The flag turns false when the engine has ended.
+    fn start(
+        channels: u16,
+        sample_rate: u32,
+    ) -> std::io::Result<(Self, SharedBus, Arc<AtomicBool>)> {
+        let (tx, rx) = mpsc::channel();
+        let (bus, bus_source) = mixer(channels, sample_rate);
+        // Keep the shared bus alive while no deck or effect is playing.
+        bus.add(Zero::new(channels, sample_rate));
+        let limiter_active = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(Mutex::new(MasterLimiter::new(
+            bus_source,
+            limiter_active.clone(),
+        )));
+        let running = Arc::new(AtomicBool::new(true));
+        let output = OutputState::new();
+        let (state, alive) = (output.clone(), running.clone());
         thread::Builder::new()
             .name("djmesrc-audio".into())
             .spawn(move || {
-                let stream = match OutputStreamBuilder::open_default_stream() {
-                    Ok(value) => value,
-                    Err(error) => {
-                        let _ = ready_tx.send(Err(error.to_string()));
-                        return;
-                    }
-                };
-                let _ = ready_tx.send(Ok(()));
-                run_engine(
-                    rx,
-                    stream.mixer(),
-                    stream.config().channel_count(),
-                    stream.config().sample_rate(),
-                );
-            })
-            .map_err(|error| error.to_string())?;
-        ready_rx.recv().map_err(|error| error.to_string())??;
-        Ok(Self {
-            tx,
-            unavailable: None,
-        })
+                run_engine(rx, bus, limiter_active, state);
+                alive.store(false, Ordering::Relaxed);
+            })?;
+        Ok((Self { tx, output }, shared, running))
     }
 
-    pub fn offline(error: String) -> Self {
-        let (tx, rx) = mpsc::channel();
-        drop(rx);
-        Self {
-            tx,
-            unavailable: Some(Arc::new(error)),
-        }
-    }
-
-    pub fn status(&self) -> Result<(), String> {
-        match &self.unavailable {
-            Some(error) => Err(format!("Audio output is unavailable: {error}")),
-            None => Ok(()),
-        }
+    /// The name of the output in use, or why there is none.
+    pub fn status(&self) -> Result<String, String> {
+        self.output.get()
     }
 
     fn request(
         &self,
         make: impl FnOnce(Sender<Result<(), String>>) -> Command,
     ) -> Result<(), String> {
-        self.status()?;
         let (tx, rx) = mpsc::channel();
         self.tx.send(make(tx)).map_err(|error| error.to_string())?;
         rx.recv().map_err(|error| error.to_string())?
@@ -201,13 +201,6 @@ impl AudioService {
         self.request(|reply| Command::Seek(id, position, reply))
     }
     pub fn meter(&self, id: DeckId) -> DeckMeter {
-        if self.unavailable.is_some() {
-            return DeckMeter {
-                position_ms: 0,
-                peak: 0.0,
-                clipping: false,
-            };
-        }
         let (tx, rx) = mpsc::channel();
         if self.tx.send(Command::Meter(id, tx)).is_err() {
             return DeckMeter {
@@ -223,24 +216,15 @@ impl AudioService {
         })
     }
     pub fn volume(&self, id: DeckId, value: f32) {
-        if self.unavailable.is_some() {
-            return;
-        }
         let _ = self.tx.send(Command::Volume(id, value));
     }
     pub fn fade_gain(&self, id: DeckId, value: f32) -> Result<(), String> {
         self.request(|reply| Command::FadeGain(id, value, reply))
     }
     pub fn crossfade(&self, value: f32) {
-        if self.unavailable.is_some() {
-            return;
-        }
         let _ = self.tx.send(Command::Crossfade(value));
     }
     pub fn looping(&self, id: DeckId, value: bool) {
-        if self.unavailable.is_some() {
-            return;
-        }
         let _ = self.tx.send(Command::Loop(id, value));
     }
     pub fn add_sfx(&self, id: String, path: PathBuf, volume: f32) -> Result<(), String> {
@@ -250,18 +234,12 @@ impl AudioService {
         self.request(|reply| Command::SfxVolume(id, value, reply))
     }
     pub fn remove_sfx(&self, id: String) {
-        if self.unavailable.is_some() {
-            return;
-        }
         let _ = self.tx.send(Command::RemoveSfx(id));
     }
     pub fn play_sfx(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::PlaySfx(id, reply))
     }
     pub fn active_sfx(&self) -> Vec<ActiveSfx> {
-        if self.unavailable.is_some() {
-            return Vec::new();
-        }
         let (tx, rx) = mpsc::channel();
         if self.tx.send(Command::ActiveSfx(tx)).is_err() {
             return Vec::new();
@@ -269,15 +247,9 @@ impl AudioService {
         rx.recv().unwrap_or_default()
     }
     pub fn stop_sfx(&self) {
-        if self.unavailable.is_some() {
-            return;
-        }
         let _ = self.tx.send(Command::StopSfx);
     }
     pub fn finished(&self, id: DeckId) -> bool {
-        if self.unavailable.is_some() {
-            return true;
-        }
         let (tx, rx) = mpsc::channel();
         if self.tx.send(Command::Finished(id, tx)).is_err() {
             return true;
@@ -286,16 +258,13 @@ impl AudioService {
     }
 }
 
-/// Plays both decks and the effects into `output` until every `AudioService` is dropped.
-fn run_engine(rx: Receiver<Command>, output: &Mixer, channels: u16, sample_rate: u32) {
-    let (bus, bus_source) = mixer(channels, sample_rate);
-    // Keep the shared bus alive while no deck or effect is playing.
-    bus.add(Zero::new(channels, sample_rate));
-    let limiter_active = Arc::new(AtomicBool::new(false));
-    let master_sink = Sink::connect_new(output);
-    master_sink.append(MasterLimiter::new(bus_source, limiter_active.clone()));
-    master_sink.play();
-
+/// Plays both decks and the effects into `bus` until every `AudioService` is dropped.
+fn run_engine(
+    rx: Receiver<Command>,
+    bus: Mixer,
+    limiter_active: Arc<AtomicBool>,
+    output: OutputState,
+) {
     let mut decks: HashMap<DeckId, Deck> = HashMap::new();
     let mut effects: HashMap<String, RegisteredSfx> = HashMap::new();
     let mut playing_sfx: Vec<PlayingSfx> = Vec::new();
@@ -346,6 +315,9 @@ fn run_engine(rx: Receiver<Command>, output: &Mixer, channels: u16, sample_rate:
                 Command::Control(id, action, reply) => {
                     let result = if let Some(deck) = decks.get_mut(&id) {
                         match action {
+                            DeckAction::Play | DeckAction::Restart if output.get().is_err() => {
+                                output.get().map(|_| ())
+                            }
                             DeckAction::Play => {
                                 deck.sink.play();
                                 Ok(())
@@ -573,7 +545,10 @@ fn run_engine(rx: Receiver<Command>, output: &Mixer, channels: u16, sample_rate:
                     }
                 }
                 Command::PlaySfx(id, reply) => {
-                    let result = if let Some(effect) = effects.get(&id) {
+                    let result = if let Err(error) = output.get() {
+                        // Otherwise it would sound late, when an output comes back.
+                        Err(error)
+                    } else if let Some(effect) = effects.get(&id) {
                         let source: Result<Box<dyn Source<Item = f32> + Send>, String> =
                             match &effect.samples {
                                 Some(samples) => Ok(Box::new(SharedSamples::new(
@@ -639,7 +614,6 @@ fn run_engine(rx: Receiver<Command>, output: &Mixer, channels: u16, sample_rate:
                 .set_volume(deck.volume * deck.fade_gain * crossfade_gain(*id, crossfade) * duck);
         }
     }
-    master_sink.stop();
 }
 
 fn open_decoder(path: &PathBuf) -> Result<Decoder<BufReader<File>>, String> {

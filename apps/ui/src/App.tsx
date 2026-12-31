@@ -298,6 +298,7 @@ function App() {
   return <TooltipProvider>
     <main className="app-shell" onClickCapture={handleLearnClick}>
       <KeybindToolbar
+        output={desk.output}
         enabled={keybinds.enabled}
         pending={keybinds.pending}
         pendingLabel={keybinds.pending ? describeAction(keybinds.pending) : ""}

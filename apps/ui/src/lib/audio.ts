@@ -15,7 +15,7 @@ export async function chooseAudioFile(): Promise<string | null> {
 export type AudioMeter = { positionMs: number; peak: number; clipping: boolean };
 export type ActiveSoundEffect = { id: string; count: number; progress: number };
 export const audio = {
-  status: () => invoke<void>("audio_output_status"),
+  status: () => invoke<string>("audio_output_status"),
   load: (deckId: string, filePath: string) => invoke<void>("audio_load_track", { deckId, filePath }),
   clear: (deckId: string) => invoke<void>("audio_clear_deck", { deckId }),
   duration: (filePath: string) => invoke<number>("audio_track_duration", { filePath }),

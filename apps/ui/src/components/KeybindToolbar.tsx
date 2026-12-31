@@ -1,8 +1,9 @@
-import { Keyboard, X } from "lucide-react";
+import { Keyboard, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KeycapBadge } from "./KeycapBadge";
 
 type Props = {
+  output: string | null;
   enabled: boolean;
   pending: string | null;
   pendingLabel: string;
@@ -13,10 +14,13 @@ type Props = {
   onClear: () => void;
 };
 
-export function KeybindToolbar({ enabled, pending, pendingLabel, count, binding, onToggle, onCancel, onClear }: Props) {
+export function KeybindToolbar({ output, enabled, pending, pendingLabel, count, binding, onToggle, onCancel, onClear }: Props) {
   return (
     <div className="keybind-toolbar" data-tutorial-steps="6">
       <span className="keybind-title"><Keyboard size={15} aria-hidden="true" /><span>SHORTCUTS</span><b>{count}</b></span>
+      {output !== null && <span className={output ? "output-name" : "output-name output-missing"} title={output ? `Sound output: ${output}` : "No sound output is connected"}>
+        {output ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}<span>{output || "NO SOUND OUTPUT"}</span>
+      </span>}
       {pending ? (
         <div className="keybind-learning" role="status">
           <span>PRESS A KEY FOR <strong>{pendingLabel}</strong></span>

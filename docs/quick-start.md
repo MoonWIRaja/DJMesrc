@@ -18,6 +18,8 @@ Use a deck's volume slider for its level. **BLEND** in the center moves the mix 
 
 Pause keeps the current playback position. When both decks are playing, Stop fades the selected deck while the other keeps playing. A solo deck stops directly.
 
+DJMesrc plays on the output that the computer uses. Plug in or unplug headphones, or choose another output in the Windows sound settings, and the music moves there within about a second from the same position. The top bar shows the name of the output. If no output is connected, the music waits and continues when one is back.
+
 ## 4. Trigger a sound effect
 
 Choose **ADD SOUND** in the Sound FX area and select a short audio file. Each pad has its own volume, color and icon. The app picks an icon from the sound's name; use the pencil on a pad to change the name or icon. Triggering another pad while an effect is playing starts it too; the effects can overlap. Music is lowered during SFX playback and returns to its saved level when the final active effect ends. **STOP ALL** stops every playing sound effect.
