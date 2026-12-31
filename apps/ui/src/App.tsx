@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { CirclePlay, LocateFixed, Pencil, Play, Trash2 } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isTauri } from "@tauri-apps/api/core";
+import { silentReason } from "@djmesrc/domain";
 import type { DeckId, SoundEffect, Track } from "@djmesrc/domain";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DeckPanel } from "./components/DeckPanel";
@@ -275,6 +276,8 @@ function App() {
       key={deckId}
       deck={deck}
       meter={desk.meters[deckId]}
+      silent={silentReason(deck, desk.crossfade)}
+      onCenterBlend={() => desk.setCrossfader(50)}
       bindings={keybinds.bindings}
       keybindMode={keybinds.enabled}
       onAdd={() => void desk.importTracks(deckId)}

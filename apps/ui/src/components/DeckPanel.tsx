@@ -1,7 +1,7 @@
-import { Repeat2 } from "lucide-react";
+import { Repeat2, VolumeX } from "lucide-react";
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import type { Deck, Track } from "@djmesrc/domain";
+import type { Deck, SilentReason, Track } from "@djmesrc/domain";
 import type { AudioMeter } from "../lib/audio";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -14,6 +14,8 @@ import { VolumeControl } from "./VolumeControl";
 type Props = {
   deck: Deck;
   meter: AudioMeter;
+  silent: SilentReason | null;
+  onCenterBlend: () => void;
   bindings: Record<string, string>;
   keybindMode: boolean;
   onAdd: () => void;
@@ -33,13 +35,18 @@ type Props = {
 const statusLabel: Record<Deck["status"], string> = { playing: "NOW PLAYING", paused: "PAUSED", stopped: "READY", fading: "FADING OUT", missing: "FILE MISSING" };
 const formatTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
-export function DeckPanel({ deck, meter, bindings, keybindMode, onAdd, onRemove, onLocate, onMove, onPlayNow, onTrackContextMenu, onSelect, onControl, onVolume, onMuteChange, onLoop, onSeek }: Props) {
+export function DeckPanel({ deck, meter, silent, onCenterBlend, bindings, keybindMode, onAdd, onRemove, onLocate, onMove, onPlayNow, onTrackContextMenu, onSelect, onControl, onVolume, onMuteChange, onLoop, onSeek }: Props) {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const current = deck.tracks.find(track => track.id === deck.currentId);
   const positionMs = deck.status === "stopped" || deck.status === "missing" ? deck.positionMs : meter.positionMs;
   const durationMs = current?.durationMs ?? 0;
   const progress = durationMs ? Math.min(1, positionMs / durationMs) : 0;
   const active = deck.status === "playing" || deck.status === "fading";
+  const silentHelp = silent && {
+    blend: { text: `No sound: BLEND is all the way on ${deck.id === "left" ? "B" : "A"}`, label: "CENTER BLEND", fix: onCenterBlend },
+    muted: { text: "No sound: this deck is muted", label: "UNMUTE", fix: () => onMuteChange(false) },
+    level: { text: "No sound: this deck's level is at 0%", label: "RAISE LEVEL", fix: () => onVolume(0.72) },
+  }[silent];
   const seekValue = Math.min(seekDraft ?? positionMs, current?.durationMs ?? 0);
 
   return (
@@ -75,6 +82,10 @@ export function DeckPanel({ deck, meter, bindings, keybindMode, onAdd, onRemove,
         </div>
       </div>
       <Playlist deckId={deck.id} tracks={deck.tracks} currentId={deck.currentId} looping={deck.looping} active={active} progress={progress} peak={active ? meter.peak : 0} bindings={bindings} keybindMode={keybindMode} onAdd={onAdd} onSelect={onSelect} onRemove={onRemove} onLocate={onLocate} onMove={onMove} onPlayNow={onPlayNow} onTrackContextMenu={onTrackContextMenu} />
+      {silentHelp && <div className="deck-silent" role="status">
+        <VolumeX size={18} aria-hidden="true" /><span>{silentHelp.text}</span>
+        <Button size="sm" variant="outline" data-keybind-ignore="true" onClick={silentHelp.fix}>{silentHelp.label}</Button>
+      </div>}
     </article>
   );
 }

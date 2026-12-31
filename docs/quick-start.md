@@ -14,7 +14,7 @@ With **LOOP** on, the current track repeats. With Loop off, the next track down 
 
 ## 3. Balance the decks
 
-Use a deck's volume slider for its level. The center crossfader moves the mix between Deck A and Deck B. The decks are not assigned background or event roles by the app, so choose the arrangement that is easiest for the operator.
+Use a deck's volume slider for its level. **BLEND** in the center moves the mix between Deck A and Deck B: in the middle both decks are heard, all the way to A silences Deck B, and all the way to B silences Deck A. It returns to the middle each time the app opens. If a playing deck has no sound because of BLEND, mute or its level, the deck says why and offers a button that fixes it. The decks are not assigned background or event roles by the app, so choose the arrangement that is easiest for the operator.
 
 Pause keeps the current playback position. When both decks are playing, Stop fades the selected deck while the other keeps playing. A solo deck stops directly.
 

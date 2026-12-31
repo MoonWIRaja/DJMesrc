@@ -45,7 +45,7 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   useEffect(() => {
     let cancelled = false;
     const restore = async () => {
-      let saved: { decks?: Deck[]; effects?: SoundEffect[]; crossfade?: number } = {};
+      let saved: { decks?: Deck[]; effects?: SoundEffect[] } = {};
       try {
         const raw = localStorage.getItem(savedKey);
         if (raw) saved = JSON.parse(raw);
@@ -53,13 +53,13 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
         setNotice("SAVED SESSION COULD NOT BE READ · STARTING A NEW SESSION");
       }
 
-      const nextCrossfade = Number.isFinite(saved.crossfade) ? Math.max(0, Math.min(100, saved.crossfade!)) : 50;
       const desktop = isTauri();
       let audioOutputIssue = "";
       if (desktop) {
         try { await audio.status(); }
         catch (error) { audioOutputIssue = messageFor(error); }
-        await audio.crossfade(nextCrossfade / 100).catch(() => undefined);
+        // The blend always starts in the center, so a slide from the last event cannot leave a deck silent.
+        await audio.crossfade(0.5).catch(() => undefined);
       }
       const audioAvailable = desktop && !audioOutputIssue;
 
@@ -118,7 +118,6 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
       if (cancelled) return;
       setDecks(restoredDecks);
       setEffects(restoredEffects);
-      setCrossfade(nextCrossfade);
       if (audioOutputIssue) {
         setNotice(`AUDIO OUTPUT UNAVAILABLE · ${audioOutputIssue.slice(0, 120)}`);
       } else if (restoredDecks.some(deck => deck.tracks.some(track => track.missing)) || restoredEffects.some(effect => effect.missing)) {
@@ -136,8 +135,8 @@ export function useAudioDesk(onTutorialAction: (action: string) => void) {
   }, []);
 
   useEffect(() => {
-    if (sessionLoaded) localStorage.setItem(savedKey, JSON.stringify({ decks, effects, crossfade }));
-  }, [decks, effects, crossfade, sessionLoaded]);
+    if (sessionLoaded) localStorage.setItem(savedKey, JSON.stringify({ decks, effects }));
+  }, [decks, effects, sessionLoaded]);
 
   useEffect(() => {
     if (!sessionLoaded || !isTauri()) return;

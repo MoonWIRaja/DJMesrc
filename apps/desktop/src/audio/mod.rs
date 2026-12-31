@@ -12,7 +12,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU32, Ordering},
-        mpsc::{self, Sender},
+        mpsc::{self, Receiver, Sender},
     },
     thread,
     time::Duration,
@@ -146,374 +146,13 @@ impl AudioService {
                         return;
                     }
                 };
-                let channels = stream.config().channel_count();
-                let sample_rate = stream.config().sample_rate();
-                let (bus, bus_source) = mixer(channels, sample_rate);
-                // Keep the shared bus alive while no deck or effect is playing.
-                bus.add(Zero::new(channels, sample_rate));
-                let limiter_active = Arc::new(AtomicBool::new(false));
-                let master_sink = Sink::connect_new(stream.mixer());
-                master_sink.append(MasterLimiter::new(bus_source, limiter_active.clone()));
-                master_sink.play();
                 let _ = ready_tx.send(Ok(()));
-
-                let mut decks: HashMap<DeckId, Deck> = HashMap::new();
-                let mut effects: HashMap<String, RegisteredSfx> = HashMap::new();
-                let mut playing_sfx: Vec<PlayingSfx> = Vec::new();
-                let mut crossfade = 0.5f32;
-
-                loop {
-                    let command = match rx.recv_timeout(Duration::from_millis(25)) {
-                        Ok(command) => Some(command),
-                        Err(mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    };
-
-                    if let Some(command) = command {
-                        match command {
-                            Command::Load(id, path, reply) => {
-                                let result = open_decoder(&path).map(|decoder| {
-                                    let duration = decoder.total_duration().unwrap_or_default();
-                                    if let Some(previous) = decks.get(&id) {
-                                        previous.sink.stop();
-                                    }
-                                    let meter = Arc::new(MeterCell::new());
-                                    let sink = Sink::connect_new(&bus);
-                                    sink.append(MeteredSource::new(decoder, meter.clone()));
-                                    sink.pause();
-                                    let volume =
-                                        decks.get(&id).map(|deck| deck.volume).unwrap_or(0.72);
-                                    sink.set_volume(volume);
-                                    decks.insert(
-                                        id,
-                                        Deck {
-                                            sink,
-                                            path,
-                                            volume,
-                                            fade_gain: 1.0,
-                                            looping: false,
-                                            duration,
-                                            position_offset: Duration::ZERO,
-                                            meter,
-                                        },
-                                    );
-                                });
-                                let _ = reply.send(result);
-                            }
-                            Command::Clear(id) => {
-                                if let Some(deck) = decks.remove(&id) {
-                                    deck.sink.stop();
-                                }
-                            }
-                            Command::Control(id, action, reply) => {
-                                let result = if let Some(deck) = decks.get_mut(&id) {
-                                    match action {
-                                        DeckAction::Play => {
-                                            deck.sink.play();
-                                            Ok(())
-                                        }
-                                        DeckAction::Pause => {
-                                            deck.sink.pause();
-                                            Ok(())
-                                        }
-                                        DeckAction::Stop => {
-                                            match make_deck_sink_at(
-                                                &bus,
-                                                &deck.path,
-                                                deck.looping,
-                                                deck.meter.clone(),
-                                                None,
-                                            ) {
-                                                Ok(next) => {
-                                                    next.set_volume(
-                                                        deck.volume
-                                                            * deck.fade_gain
-                                                            * crossfade_gain(id, crossfade)
-                                                            * sfx_duck(&playing_sfx),
-                                                    );
-                                                    deck.sink.stop();
-                                                    next.pause();
-                                                    deck.sink = next;
-                                                    deck.position_offset = Duration::ZERO;
-                                                    Ok(())
-                                                }
-                                                Err(error) => {
-                                                    deck.sink.stop();
-                                                    Err(error)
-                                                }
-                                            }
-                                        }
-                                        DeckAction::Restart => {
-                                            match make_deck_sink_at(
-                                                &bus,
-                                                &deck.path,
-                                                deck.looping,
-                                                deck.meter.clone(),
-                                                None,
-                                            ) {
-                                                Ok(next) => {
-                                                    next.set_volume(
-                                                        deck.volume
-                                                            * deck.fade_gain
-                                                            * crossfade_gain(id, crossfade)
-                                                            * sfx_duck(&playing_sfx),
-                                                    );
-                                                    deck.sink.stop();
-                                                    deck.sink = next;
-                                                    deck.position_offset = Duration::ZERO;
-                                                    deck.sink.play();
-                                                    Ok(())
-                                                }
-                                                Err(error) => {
-                                                    deck.sink.stop();
-                                                    Err(error)
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Err("No track is loaded on this deck".into())
-                                };
-                                let _ = reply.send(result);
-                            }
-                            Command::Volume(id, volume) => {
-                                if let Some(deck) = decks.get_mut(&id) {
-                                    deck.volume = volume.clamp(0.0, 1.0);
-                                }
-                            }
-                            Command::FadeGain(id, gain, reply) => {
-                                let result = if let Some(deck) = decks.get_mut(&id) {
-                                    deck.fade_gain = gain.clamp(0.0, 1.0);
-                                    Ok(())
-                                } else {
-                                    Err("No track is loaded on this deck".into())
-                                };
-                                let _ = reply.send(result);
-                            }
-                            Command::Crossfade(value) => crossfade = value.clamp(0.0, 1.0),
-                            Command::Loop(id, enabled) => {
-                                if let Some(deck) = decks.get_mut(&id) {
-                                    let was_playing = !deck.sink.is_paused();
-                                    let position = deck.position();
-                                    if let Ok(next) = make_deck_sink_at(
-                                        &bus,
-                                        &deck.path,
-                                        enabled,
-                                        deck.meter.clone(),
-                                        Some(position),
-                                    ) {
-                                        next.set_volume(
-                                            deck.volume
-                                                * deck.fade_gain
-                                                * crossfade_gain(id, crossfade)
-                                                * sfx_duck(&playing_sfx),
-                                        );
-                                        deck.sink.stop();
-                                        deck.sink = next;
-                                        deck.looping = enabled;
-                                        deck.position_offset = position;
-                                        if was_playing {
-                                            deck.sink.play();
-                                        } else {
-                                            deck.sink.pause();
-                                        }
-                                    }
-                                }
-                            }
-                            Command::Seek(id, position_ms, reply) => {
-                                let result = if let Some(deck) = decks.get_mut(&id) {
-                                    let was_playing = !deck.sink.is_paused();
-                                    let next = make_deck_sink_at(
-                                        &bus,
-                                        &deck.path,
-                                        deck.looping,
-                                        deck.meter.clone(),
-                                        Some(Duration::from_millis(position_ms)),
-                                    );
-                                    match next {
-                                        Ok(next) => {
-                                            next.set_volume(
-                                                deck.volume
-                                                    * deck.fade_gain
-                                                    * crossfade_gain(id, crossfade)
-                                                    * sfx_duck(&playing_sfx),
-                                            );
-                                            deck.sink.stop();
-                                            deck.sink = next;
-                                            deck.position_offset =
-                                                Duration::from_millis(position_ms)
-                                                    .min(deck.duration);
-                                            if was_playing {
-                                                deck.sink.play();
-                                            } else {
-                                                deck.sink.pause();
-                                            }
-                                            Ok(())
-                                        }
-                                        Err(error) => Err(error),
-                                    }
-                                } else {
-                                    Err("No track is loaded on this deck".into())
-                                };
-                                let _ = reply.send(result);
-                            }
-                            Command::Meter(id, reply) => {
-                                let meter = decks
-                                    .get(&id)
-                                    .map(|deck| {
-                                        let position = deck.position();
-                                        let gain = deck.volume
-                                            * deck.fade_gain
-                                            * crossfade_gain(id, crossfade)
-                                            * sfx_duck(&playing_sfx);
-                                        let peak = if deck.sink.is_paused() {
-                                            0.0
-                                        } else {
-                                            deck.meter.read() * gain
-                                        };
-                                        DeckMeter {
-                                            position_ms: position.as_millis() as u64,
-                                            peak: peak.min(1.0),
-                                            clipping: peak >= 0.9
-                                                || limiter_active.load(Ordering::Relaxed),
-                                        }
-                                    })
-                                    .unwrap_or(DeckMeter {
-                                        position_ms: 0,
-                                        peak: 0.0,
-                                        clipping: false,
-                                    });
-                                let _ = reply.send(meter);
-                            }
-                            Command::AddSfx(id, path, volume, reply) => {
-                                let result = open_decoder(&path).and_then(|decoder| {
-                                    let duration = decoder.total_duration().unwrap_or_default();
-                                    let channels = decoder.channels();
-                                    let sample_rate = decoder.sample_rate();
-                                    let estimated_bytes = duration.as_secs_f64()
-                                        * sample_rate as f64
-                                        * channels as f64
-                                        * std::mem::size_of::<f32>() as f64;
-                                    let samples = if !duration.is_zero()
-                                        && estimated_bytes <= 64.0 * 1024.0 * 1024.0
-                                    {
-                                        let decoded = decoder.collect::<Vec<f32>>();
-                                        if decoded.is_empty() {
-                                            return Err("Sound effect has no audio samples".into());
-                                        }
-                                        Some(Arc::<[f32]>::from(decoded))
-                                    } else {
-                                        None
-                                    };
-                                    effects.insert(
-                                        id,
-                                        RegisteredSfx {
-                                            path,
-                                            volume: volume.clamp(0.0, 1.0),
-                                            duration,
-                                            channels,
-                                            sample_rate,
-                                            samples,
-                                        },
-                                    );
-                                    Ok(())
-                                });
-                                let _ = reply.send(result);
-                            }
-                            Command::SfxVolume(id, volume, reply) => {
-                                if let Some(effect) = effects.get_mut(&id) {
-                                    effect.volume = volume.clamp(0.0, 1.0);
-                                    for instance in
-                                        playing_sfx.iter().filter(|instance| instance.id == id)
-                                    {
-                                        instance.sink.set_volume(effect.volume);
-                                    }
-                                    let _ = reply.send(Ok(()));
-                                } else {
-                                    let _ =
-                                        reply.send(Err("Sound effect is not registered".into()));
-                                }
-                            }
-                            Command::RemoveSfx(id) => {
-                                effects.remove(&id);
-                                for instance in
-                                    playing_sfx.iter().filter(|instance| instance.id == id)
-                                {
-                                    instance.sink.stop();
-                                }
-                            }
-                            Command::PlaySfx(id, reply) => {
-                                let result = if let Some(effect) = effects.get(&id) {
-                                    let source: Result<Box<dyn Source<Item = f32> + Send>, String> =
-                                        match &effect.samples {
-                                            Some(samples) => Ok(Box::new(SharedSamples::new(
-                                                samples.clone(),
-                                                effect.channels,
-                                                effect.sample_rate,
-                                            ))),
-                                            None => open_decoder(&effect.path).map(|decoder| {
-                                                Box::new(decoder)
-                                                    as Box<dyn Source<Item = f32> + Send>
-                                            }),
-                                        };
-                                    source.map(|source| {
-                                        let sink = Sink::connect_new(&bus);
-                                        sink.set_volume(effect.volume);
-                                        sink.append(source);
-                                        playing_sfx.push(PlayingSfx {
-                                            id,
-                                            sink,
-                                            duration: effect.duration,
-                                        });
-                                    })
-                                } else {
-                                    Err("Sound effect is not registered".into())
-                                };
-                                let _ = reply.send(result);
-                            }
-                            Command::ActiveSfx(reply) => {
-                                let mut states: HashMap<String, ActiveSfx> = HashMap::new();
-                                for instance in &playing_sfx {
-                                    let progress = if instance.duration.is_zero() {
-                                        0.0
-                                    } else {
-                                        (instance.sink.get_pos().as_secs_f32()
-                                            / instance.duration.as_secs_f32())
-                                        .clamp(0.0, 1.0)
-                                    };
-                                    let state =
-                                        states.entry(instance.id.clone()).or_insert(ActiveSfx {
-                                            id: instance.id.clone(),
-                                            count: 0,
-                                            progress,
-                                        });
-                                    state.count += 1;
-                                    state.progress = state.progress.max(progress);
-                                }
-                                let _ = reply.send(states.into_values().collect());
-                            }
-                            Command::StopSfx => {
-                                for instance in playing_sfx.drain(..) {
-                                    instance.sink.stop();
-                                }
-                            }
-                            Command::Finished(id, reply) => {
-                                let finished =
-                                    decks.get(&id).map(|deck| deck.sink.empty()).unwrap_or(true);
-                                let _ = reply.send(finished);
-                            }
-                        }
-                    }
-
-                    playing_sfx.retain(|instance| !instance.sink.empty());
-                    let duck = sfx_duck(&playing_sfx);
-                    for (id, deck) in &decks {
-                        deck.sink.set_volume(
-                            deck.volume * deck.fade_gain * crossfade_gain(*id, crossfade) * duck,
-                        );
-                    }
-                }
-                master_sink.stop();
+                run_engine(
+                    rx,
+                    stream.mixer(),
+                    stream.config().channel_count(),
+                    stream.config().sample_rate(),
+                );
             })
             .map_err(|error| error.to_string())?;
         ready_rx.recv().map_err(|error| error.to_string())??;
@@ -645,6 +284,362 @@ impl AudioService {
         }
         rx.recv().unwrap_or(true)
     }
+}
+
+/// Plays both decks and the effects into `output` until every `AudioService` is dropped.
+fn run_engine(rx: Receiver<Command>, output: &Mixer, channels: u16, sample_rate: u32) {
+    let (bus, bus_source) = mixer(channels, sample_rate);
+    // Keep the shared bus alive while no deck or effect is playing.
+    bus.add(Zero::new(channels, sample_rate));
+    let limiter_active = Arc::new(AtomicBool::new(false));
+    let master_sink = Sink::connect_new(output);
+    master_sink.append(MasterLimiter::new(bus_source, limiter_active.clone()));
+    master_sink.play();
+
+    let mut decks: HashMap<DeckId, Deck> = HashMap::new();
+    let mut effects: HashMap<String, RegisteredSfx> = HashMap::new();
+    let mut playing_sfx: Vec<PlayingSfx> = Vec::new();
+    let mut crossfade = 0.5f32;
+
+    loop {
+        let command = match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(command) => Some(command),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+
+        if let Some(command) = command {
+            match command {
+                Command::Load(id, path, reply) => {
+                    let result = open_decoder(&path).map(|decoder| {
+                        let duration = decoder.total_duration().unwrap_or_default();
+                        if let Some(previous) = decks.get(&id) {
+                            previous.sink.stop();
+                        }
+                        let meter = Arc::new(MeterCell::new());
+                        let sink = Sink::connect_new(&bus);
+                        sink.append(MeteredSource::new(decoder, meter.clone()));
+                        sink.pause();
+                        let volume = decks.get(&id).map(|deck| deck.volume).unwrap_or(0.72);
+                        sink.set_volume(volume);
+                        decks.insert(
+                            id,
+                            Deck {
+                                sink,
+                                path,
+                                volume,
+                                fade_gain: 1.0,
+                                looping: false,
+                                duration,
+                                position_offset: Duration::ZERO,
+                                meter,
+                            },
+                        );
+                    });
+                    let _ = reply.send(result);
+                }
+                Command::Clear(id) => {
+                    if let Some(deck) = decks.remove(&id) {
+                        deck.sink.stop();
+                    }
+                }
+                Command::Control(id, action, reply) => {
+                    let result = if let Some(deck) = decks.get_mut(&id) {
+                        match action {
+                            DeckAction::Play => {
+                                deck.sink.play();
+                                Ok(())
+                            }
+                            DeckAction::Pause => {
+                                deck.sink.pause();
+                                Ok(())
+                            }
+                            DeckAction::Stop => {
+                                match make_deck_sink_at(
+                                    &bus,
+                                    &deck.path,
+                                    deck.looping,
+                                    deck.meter.clone(),
+                                    None,
+                                ) {
+                                    Ok(next) => {
+                                        next.set_volume(
+                                            deck.volume
+                                                * deck.fade_gain
+                                                * crossfade_gain(id, crossfade)
+                                                * sfx_duck(&playing_sfx),
+                                        );
+                                        deck.sink.stop();
+                                        next.pause();
+                                        deck.sink = next;
+                                        deck.position_offset = Duration::ZERO;
+                                        Ok(())
+                                    }
+                                    Err(error) => {
+                                        deck.sink.stop();
+                                        Err(error)
+                                    }
+                                }
+                            }
+                            DeckAction::Restart => {
+                                match make_deck_sink_at(
+                                    &bus,
+                                    &deck.path,
+                                    deck.looping,
+                                    deck.meter.clone(),
+                                    None,
+                                ) {
+                                    Ok(next) => {
+                                        next.set_volume(
+                                            deck.volume
+                                                * deck.fade_gain
+                                                * crossfade_gain(id, crossfade)
+                                                * sfx_duck(&playing_sfx),
+                                        );
+                                        deck.sink.stop();
+                                        deck.sink = next;
+                                        deck.position_offset = Duration::ZERO;
+                                        deck.sink.play();
+                                        Ok(())
+                                    }
+                                    Err(error) => {
+                                        deck.sink.stop();
+                                        Err(error)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Err("No track is loaded on this deck".into())
+                    };
+                    let _ = reply.send(result);
+                }
+                Command::Volume(id, volume) => {
+                    if let Some(deck) = decks.get_mut(&id) {
+                        deck.volume = volume.clamp(0.0, 1.0);
+                    }
+                }
+                Command::FadeGain(id, gain, reply) => {
+                    let result = if let Some(deck) = decks.get_mut(&id) {
+                        deck.fade_gain = gain.clamp(0.0, 1.0);
+                        Ok(())
+                    } else {
+                        Err("No track is loaded on this deck".into())
+                    };
+                    let _ = reply.send(result);
+                }
+                Command::Crossfade(value) => crossfade = value.clamp(0.0, 1.0),
+                Command::Loop(id, enabled) => {
+                    if let Some(deck) = decks.get_mut(&id) {
+                        let was_playing = !deck.sink.is_paused();
+                        let position = deck.position();
+                        if let Ok(next) = make_deck_sink_at(
+                            &bus,
+                            &deck.path,
+                            enabled,
+                            deck.meter.clone(),
+                            Some(position),
+                        ) {
+                            next.set_volume(
+                                deck.volume
+                                    * deck.fade_gain
+                                    * crossfade_gain(id, crossfade)
+                                    * sfx_duck(&playing_sfx),
+                            );
+                            deck.sink.stop();
+                            deck.sink = next;
+                            deck.looping = enabled;
+                            deck.position_offset = position;
+                            if was_playing {
+                                deck.sink.play();
+                            } else {
+                                deck.sink.pause();
+                            }
+                        }
+                    }
+                }
+                Command::Seek(id, position_ms, reply) => {
+                    let result = if let Some(deck) = decks.get_mut(&id) {
+                        let was_playing = !deck.sink.is_paused();
+                        let next = make_deck_sink_at(
+                            &bus,
+                            &deck.path,
+                            deck.looping,
+                            deck.meter.clone(),
+                            Some(Duration::from_millis(position_ms)),
+                        );
+                        match next {
+                            Ok(next) => {
+                                next.set_volume(
+                                    deck.volume
+                                        * deck.fade_gain
+                                        * crossfade_gain(id, crossfade)
+                                        * sfx_duck(&playing_sfx),
+                                );
+                                deck.sink.stop();
+                                deck.sink = next;
+                                deck.position_offset =
+                                    Duration::from_millis(position_ms).min(deck.duration);
+                                if was_playing {
+                                    deck.sink.play();
+                                } else {
+                                    deck.sink.pause();
+                                }
+                                Ok(())
+                            }
+                            Err(error) => Err(error),
+                        }
+                    } else {
+                        Err("No track is loaded on this deck".into())
+                    };
+                    let _ = reply.send(result);
+                }
+                Command::Meter(id, reply) => {
+                    let meter = decks
+                        .get(&id)
+                        .map(|deck| {
+                            let position = deck.position();
+                            let gain = deck.volume
+                                * deck.fade_gain
+                                * crossfade_gain(id, crossfade)
+                                * sfx_duck(&playing_sfx);
+                            let peak = if deck.sink.is_paused() {
+                                0.0
+                            } else {
+                                deck.meter.read() * gain
+                            };
+                            DeckMeter {
+                                position_ms: position.as_millis() as u64,
+                                peak: peak.min(1.0),
+                                clipping: peak >= 0.9 || limiter_active.load(Ordering::Relaxed),
+                            }
+                        })
+                        .unwrap_or(DeckMeter {
+                            position_ms: 0,
+                            peak: 0.0,
+                            clipping: false,
+                        });
+                    let _ = reply.send(meter);
+                }
+                Command::AddSfx(id, path, volume, reply) => {
+                    let result = open_decoder(&path).and_then(|decoder| {
+                        let duration = decoder.total_duration().unwrap_or_default();
+                        let channels = decoder.channels();
+                        let sample_rate = decoder.sample_rate();
+                        let estimated_bytes = duration.as_secs_f64()
+                            * sample_rate as f64
+                            * channels as f64
+                            * std::mem::size_of::<f32>() as f64;
+                        let samples =
+                            if !duration.is_zero() && estimated_bytes <= 64.0 * 1024.0 * 1024.0 {
+                                let decoded = decoder.collect::<Vec<f32>>();
+                                if decoded.is_empty() {
+                                    return Err("Sound effect has no audio samples".into());
+                                }
+                                Some(Arc::<[f32]>::from(decoded))
+                            } else {
+                                None
+                            };
+                        effects.insert(
+                            id,
+                            RegisteredSfx {
+                                path,
+                                volume: volume.clamp(0.0, 1.0),
+                                duration,
+                                channels,
+                                sample_rate,
+                                samples,
+                            },
+                        );
+                        Ok(())
+                    });
+                    let _ = reply.send(result);
+                }
+                Command::SfxVolume(id, volume, reply) => {
+                    if let Some(effect) = effects.get_mut(&id) {
+                        effect.volume = volume.clamp(0.0, 1.0);
+                        for instance in playing_sfx.iter().filter(|instance| instance.id == id) {
+                            instance.sink.set_volume(effect.volume);
+                        }
+                        let _ = reply.send(Ok(()));
+                    } else {
+                        let _ = reply.send(Err("Sound effect is not registered".into()));
+                    }
+                }
+                Command::RemoveSfx(id) => {
+                    effects.remove(&id);
+                    for instance in playing_sfx.iter().filter(|instance| instance.id == id) {
+                        instance.sink.stop();
+                    }
+                }
+                Command::PlaySfx(id, reply) => {
+                    let result = if let Some(effect) = effects.get(&id) {
+                        let source: Result<Box<dyn Source<Item = f32> + Send>, String> =
+                            match &effect.samples {
+                                Some(samples) => Ok(Box::new(SharedSamples::new(
+                                    samples.clone(),
+                                    effect.channels,
+                                    effect.sample_rate,
+                                ))),
+                                None => open_decoder(&effect.path).map(|decoder| {
+                                    Box::new(decoder) as Box<dyn Source<Item = f32> + Send>
+                                }),
+                            };
+                        source.map(|source| {
+                            let sink = Sink::connect_new(&bus);
+                            sink.set_volume(effect.volume);
+                            sink.append(source);
+                            playing_sfx.push(PlayingSfx {
+                                id,
+                                sink,
+                                duration: effect.duration,
+                            });
+                        })
+                    } else {
+                        Err("Sound effect is not registered".into())
+                    };
+                    let _ = reply.send(result);
+                }
+                Command::ActiveSfx(reply) => {
+                    let mut states: HashMap<String, ActiveSfx> = HashMap::new();
+                    for instance in &playing_sfx {
+                        let progress = if instance.duration.is_zero() {
+                            0.0
+                        } else {
+                            (instance.sink.get_pos().as_secs_f32()
+                                / instance.duration.as_secs_f32())
+                            .clamp(0.0, 1.0)
+                        };
+                        let state = states.entry(instance.id.clone()).or_insert(ActiveSfx {
+                            id: instance.id.clone(),
+                            count: 0,
+                            progress,
+                        });
+                        state.count += 1;
+                        state.progress = state.progress.max(progress);
+                    }
+                    let _ = reply.send(states.into_values().collect());
+                }
+                Command::StopSfx => {
+                    for instance in playing_sfx.drain(..) {
+                        instance.sink.stop();
+                    }
+                }
+                Command::Finished(id, reply) => {
+                    let finished = decks.get(&id).map(|deck| deck.sink.empty()).unwrap_or(true);
+                    let _ = reply.send(finished);
+                }
+            }
+        }
+
+        playing_sfx.retain(|instance| !instance.sink.empty());
+        let duck = sfx_duck(&playing_sfx);
+        for (id, deck) in &decks {
+            deck.sink
+                .set_volume(deck.volume * deck.fade_gain * crossfade_gain(*id, crossfade) * duck);
+        }
+    }
+    master_sink.stop();
 }
 
 fn open_decoder(path: &PathBuf) -> Result<Decoder<BufReader<File>>, String> {
@@ -857,3 +852,6 @@ impl<S: Source> Source for MasterLimiter<S> {
         self.input.try_seek(position)
     }
 }
+
+#[cfg(test)]
+mod tests;

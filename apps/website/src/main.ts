@@ -3,7 +3,7 @@ import "./styles.css";
 const repository = "MoonWIRaja/DJMesrc";
 const releaseApi = `https://api.github.com/repos/${repository}/releases/latest`;
 const latestReleasePage = `https://github.com/${repository}/releases/latest`;
-const fallbackTag = "v0.5.5";
+const fallbackTag = "v0.5.6";
 const base = import.meta.env.BASE_URL;
 
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
